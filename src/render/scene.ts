@@ -3,13 +3,32 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { BALL_R } from '../engine/frame';
 import { sampleRail, type Game } from '../engine/game';
-import type { ElementRT, FlipperRT } from '../engine/physics';
-import type { LampState, V, ZoneDef } from '../engine/types';
+import { DT, rampHeight, type ElementRT, type FlipperRT } from '../engine/physics';
+import { SAMPLE_EVERY } from '../tour/plan';
+import type { ElementSpec, LampState, V, ZoneDef } from '../engine/types';
 import { CameraRig, type Rect } from './camera';
 
 const SERIF = '"Shippori Mincho B1", "Noto Serif TC", serif';
 const WALL_H = 2.4;
 const PX_PER_CM = 20;
+/** 檯面底圖略壓暗，讓機關跳出來 */
+const PLAYFIELD_TINT = '#cfc6b8';
+
+let shadowTex: THREE.Texture | null = null;
+function softShadowTexture(): THREE.Texture {
+  if (shadowTex) return shadowTex;
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d')!;
+  const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grad.addColorStop(0, 'rgba(0,0,0,1)');
+  grad.addColorStop(0.45, 'rgba(0,0,0,0.6)');
+  grad.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 64, 64);
+  shadowTex = new THREE.CanvasTexture(c);
+  return shadowTex;
+}
 
 interface LampVis {
   key: string;
@@ -30,6 +49,12 @@ function labelTexture(label: string, bg: string, fg: string, size = 128, ring?: 
   g.beginPath();
   g.arc(size / 2, size / 2, size / 2 - 2, 0, Math.PI * 2);
   g.fill();
+  // 深色外圈：和檯面底圖分開
+  g.strokeStyle = '#140d09';
+  g.lineWidth = size * 0.05;
+  g.beginPath();
+  g.arc(size / 2, size / 2, size / 2 - size * 0.03, 0, Math.PI * 2);
+  g.stroke();
   if (ring) {
     g.strokeStyle = ring;
     g.lineWidth = size * 0.06;
@@ -69,10 +94,15 @@ function spriteTexture(sprite: string | undefined, label: string, bg: string, fg
     const k = 1.06;
     g.drawImage(img, (s - s * k) / 2, (s - s * k) / 2, s * k, s * k);
     g.restore();
-    g.strokeStyle = ring;
-    g.lineWidth = s * 0.045;
+    g.strokeStyle = '#140d09';
+    g.lineWidth = s * 0.05;
     g.beginPath();
-    g.arc(s / 2, s / 2, s / 2 - s * 0.03, 0, Math.PI * 2);
+    g.arc(s / 2, s / 2, s / 2 - s * 0.025, 0, Math.PI * 2);
+    g.stroke();
+    g.strokeStyle = ring;
+    g.lineWidth = s * 0.035;
+    g.beginPath();
+    g.arc(s / 2, s / 2, s / 2 - s * 0.07, 0, Math.PI * 2);
     g.stroke();
     t.needsUpdate = true;
   };
@@ -235,15 +265,17 @@ export class TableView {
     const w = bx1 - bx0;
     const h = by1 - by0;
     const c = document.createElement('canvas');
-    c.width = Math.round(w * PX_PER_CM);
-    c.height = Math.round(h * PX_PER_CM);
+    // 長檯面降低解析度，避免手機上貼圖超過 4096
+    const ppc = Math.min(PX_PER_CM, 4096 / h, 4096 / w);
+    c.width = Math.round(w * ppc);
+    c.height = Math.round(h * ppc);
     const g = c.getContext('2d')!;
-    g.setTransform(PX_PER_CM, 0, 0, -PX_PER_CM, -bx0 * PX_PER_CM, by1 * PX_PER_CM);
+    g.setTransform(ppc, 0, 0, -ppc, -bx0 * ppc, by1 * ppc);
     z.art?.(g);
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
-    const pf = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.55, metalness: 0 }));
+    const pf = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.55, metalness: 0, color: PLAYFIELD_TINT }));
     pf.position.set(z.origin[0] + (bx0 + bx1) / 2, z.origin[1] + (by0 + by1) / 2, 0);
     this.scene.add(pf);
 
@@ -258,6 +290,8 @@ export class TableView {
 
     for (const el of this.game.physics.elements.filter((e) => e.zone === z.id)) {
       const s = el.spec;
+      const lz = this.game.physics.layerOf(z.id, s.layer).z;
+      const root = this.layerRoot(z.id, s.layer, lz);
       switch (s.kind) {
         case 'wall': {
           if (s.visible === false) break;
@@ -270,17 +304,17 @@ export class TableView {
             const ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
             const box = new THREE.BoxGeometry(len, 0.7, WALL_H);
             box.rotateZ(ang);
-            box.translate((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, WALL_H / 2);
+            box.translate((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, WALL_H / 2 + lz);
             wallGeos.push(box);
             const top = new THREE.BoxGeometry(len, 0.3, 0.12);
             top.rotateZ(ang);
-            top.translate((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, WALL_H + 0.06);
+            top.translate((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, WALL_H + 0.06 + lz);
             goldGeos.push(top);
           }
           for (const p of pts) {
             const cyl = new THREE.CylinderGeometry(0.35, 0.35, WALL_H, 10);
             cyl.rotateX(Math.PI / 2);
-            cyl.translate(p[0], p[1], WALL_H / 2);
+            cyl.translate(p[0], p[1], WALL_H / 2 + lz);
             wallGeos.push(cyl);
           }
           break;
@@ -289,10 +323,11 @@ export class TableView {
           const [x, y] = P(s.at);
           const m = new THREE.Mesh(new THREE.CylinderGeometry(s.r, s.r, 2, 20).rotateX(Math.PI / 2), rubber);
           m.position.set(x, y, 1);
-          this.scene.add(m);
+          root.add(m);
           const cap = new THREE.Mesh(new THREE.CylinderGeometry(s.r * 0.6, s.r * 0.6, 0.4, 16).rotateX(Math.PI / 2), gold);
           cap.position.set(x, y, 2.2);
-          this.scene.add(cap);
+          root.add(cap);
+          this.contactShadow(root, x, y, s.r * 2.6, 0.5);
           break;
         }
         case 'sling': {
@@ -301,14 +336,14 @@ export class TableView {
           const mat = vermilion.clone();
           mat.emissive = new THREE.Color('#ff7a3a');
           mat.emissiveIntensity = 0;
-          this.scene.add(new THREE.Mesh(geo, mat));
+          root.add(new THREE.Mesh(geo, mat));
           this.flashes.push({ el, mat });
           const f = el.face!;
           const len = Math.hypot(f.b[0] - f.a[0], f.b[1] - f.a[1]);
           const band = new THREE.Mesh(new THREE.BoxGeometry(len, 0.5, 1.4), rubber);
           band.rotation.z = Math.atan2(f.b[1] - f.a[1], f.b[0] - f.a[0]);
           band.position.set((f.a[0] + f.b[0]) / 2 + f.n[0] * 0.35, (f.a[1] + f.b[1]) / 2 + f.n[1] * 0.35, 1.1);
-          this.scene.add(band);
+          root.add(band);
           break;
         }
         case 'bumper': {
@@ -326,11 +361,12 @@ export class TableView {
             roughness: s.sprite ? 0.85 : 0.4,
             // 有圖的蓋子少反射環境光，否則顏色被洗白
             envMapIntensity: s.sprite ? 0.15 : 1,
-            color: s.sprite ? '#c9c0b4' : '#ffffff',
+            color: s.sprite ? '#e2d9cc' : '#ffffff',
           });
           const cap = new THREE.Mesh(new THREE.CircleGeometry(s.r * 1.05, 32), capMat);
           cap.position.set(x, y, 2.45);
-          this.scene.add(base, body, cap);
+          root.add(base, body, cap);
+          this.contactShadow(root, x + 0.5, y - 0.8, s.r * 3.2, 0.75);
           this.flashes.push({ el, mat: capMat });
           break;
         }
@@ -346,7 +382,8 @@ export class TableView {
           const m = new THREE.Mesh(new THREE.BoxGeometry(1, s.w, 2.6), [face, lacquer, lacquer, lacquer, face, lacquer]);
           m.rotation.z = (s.facing * Math.PI) / 180;
           m.position.set(x, y, 1.3);
-          this.scene.add(m);
+          root.add(m);
+          this.contactShadow(root, x + 0.4, y - 0.6, s.w * 1.1, 0.55);
           if (s.kind === 'drop') this.dropMeshes.set(el, m);
           // 靶前方的燈片（標字）
           const n = el.normal!;
@@ -355,7 +392,7 @@ export class TableView {
           const lm = new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: new THREE.Color('#ffe2a8'), emissiveIntensity: 0, roughness: 0.3 });
           const insert = new THREE.Mesh(new THREE.CircleGeometry(s.kind === 'drop' ? 1.7 : 2.1, 32), lm);
           insert.position.set(x + n[0] * off, y + n[1] * off, 0.04);
-          this.scene.add(insert);
+          root.add(insert);
           this.lamps.push({ key: el.key, mat: lm, base: 0.12 }, { key: el.key, mat: face, base: 0 });
           break;
         }
@@ -373,18 +410,18 @@ export class TableView {
             roughness: 0.25,
             transparent: true,
             // 有圖的燈片未點亮時壓暗，點亮靠 emissive
-            color: sprite ? '#6d6458' : '#ffffff',
+            color: sprite ? '#a39887' : '#ffffff',
             envMapIntensity: sprite ? 0.15 : 1,
           });
           const m = new THREE.Mesh(new THREE.CircleGeometry(s.r * (s.kind === 'rollover' ? 2.2 : 1.35), 32), mat);
           m.position.set(x, y, 0.03);
-          this.scene.add(m);
+          root.add(m);
           this.lamps.push({ key: el.key, mat, base: 0 });
           if (s.kind === 'rollover') {
             const wire = new THREE.Mesh(new THREE.TorusGeometry(s.r * 0.9, 0.08, 6, 20, Math.PI), gold);
             wire.position.set(x, y, 0.1);
             wire.rotation.x = Math.PI / 2;
-            this.scene.add(wire);
+            root.add(wire);
           }
           break;
         }
@@ -394,7 +431,7 @@ export class TableView {
           hole.position.set(x, y, 0.02);
           const ring = new THREE.Mesh(new THREE.TorusGeometry(s.r, 0.22, 8, 32), gold);
           ring.position.set(x, y, 0.15);
-          this.scene.add(hole, ring);
+          root.add(hole, ring);
           const d = Math.hypot(s.eject[0], s.eject[1]);
           const lx = x - (s.eject[0] / d) * (s.r + 2.6);
           const ly = y - (s.eject[1] / d) * (s.r + 2.6);
@@ -405,12 +442,12 @@ export class TableView {
             emissive: new THREE.Color('#ffd0a0'),
             emissiveIntensity: 0,
             roughness: 0.3,
-            color: s.sprite ? '#6d6458' : '#ffffff',
+            color: s.sprite ? '#a39887' : '#ffffff',
             envMapIntensity: s.sprite ? 0.15 : 1,
           });
           const lamp = new THREE.Mesh(new THREE.CircleGeometry(2.2, 32), mat);
           lamp.position.set(lx, ly, 0.04);
-          this.scene.add(lamp);
+          root.add(lamp);
           this.lamps.push({ key: el.key, mat, base: 0 });
           break;
         }
@@ -419,7 +456,7 @@ export class TableView {
           const [x, y] = P([(l0 + l1) / 2, s.restY]);
           const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 6, 16), gold);
           rod.position.set(x, y - 3, 1.2);
-          this.scene.add(rod);
+          root.add(rod);
           const tip = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 1.3, 0.8, 20), rubber);
           tip.position.set(0, 3, 0);
           rod.add(tip);
@@ -431,7 +468,7 @@ export class TableView {
           const gm = new THREE.Mesh(new THREE.BoxGeometry(len, 0.25, 1.2), gold);
           gm.rotation.z = Math.atan2(gb[1] - ga[1], gb[0] - ga[0]);
           gm.position.set((ga[0] + gb[0]) / 2, (ga[1] + gb[1]) / 2, 1.8);
-          this.scene.add(gm);
+          root.add(gm);
           break;
         }
         case 'spinner': {
@@ -442,7 +479,7 @@ export class TableView {
           for (const k of [-1, 1]) {
             const post = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 3.2, 10).rotateX(Math.PI / 2), gold);
             post.position.set(x + along[0] * k * (s.w / 2 + 0.3), y + along[1] * k * (s.w / 2 + 0.3), 1.6);
-            this.scene.add(post);
+            root.add(post);
           }
           const axle = new THREE.Group();
           axle.position.set(x, y, 3);
@@ -456,7 +493,7 @@ export class TableView {
           stripe.position.z = -1.15;
           flap.add(plate, stripe);
           axle.add(flap);
-          this.scene.add(axle);
+          root.add(axle);
           // 檯面上的箭頭：標出旋轉片要從哪個方向穿過
           const arrow = new THREE.Shape([
             new THREE.Vector2(0, 1.4),
@@ -470,10 +507,16 @@ export class TableView {
           const am = new THREE.Mesh(new THREE.ShapeGeometry(arrow), new THREE.MeshStandardMaterial({ color: '#d4a548', roughness: 0.4, metalness: 0.6 }));
           am.rotation.z = f - Math.PI / 2;
           am.position.set(x - Math.cos(f) * 3.2, y - Math.sin(f) * 3.2, 0.03);
-          this.scene.add(am);
+          root.add(am);
           this.spinners.push({ el, flap, vel: 0, seen: -1 });
           break;
         }
+        case 'ramp':
+          this.buildRamp(z, el);
+          break;
+        case 'deck':
+          this.buildDeck(z, s);
+          break;
         default:
           break;
       }
@@ -506,7 +549,8 @@ export class TableView {
       band.scale.set(1.04, 1.12, 1);
       const grp = new THREE.Group();
       grp.add(mesh, band);
-      grp.position.set(f.pivot[0], f.pivot[1], 0.1);
+      const flz = this.game.physics.layers.get(f.layer)?.z ?? 0;
+      grp.position.set(f.pivot[0], f.pivot[1], 0.1 + flz);
       const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 0.3, 12).rotateX(Math.PI / 2), gold);
       pin.position.z = 2.3;
       grp.add(pin);
@@ -515,12 +559,150 @@ export class TableView {
     }
   }
 
+  private layerRoots = new Map<string, THREE.Object3D>();
+  /** 每一層一個 group，高台上的機關整組抬高 */
+  private layerRoot(zone: string, layer: string | undefined, z: number): THREE.Object3D {
+    if (!z) return this.scene;
+    const key = `${zone}:${layer}`;
+    let g = this.layerRoots.get(key);
+    if (!g) {
+      g = new THREE.Group();
+      g.position.z = z;
+      this.scene.add(g);
+      this.layerRoots.set(key, g);
+    }
+    return g;
+  }
+
+  /** 機關下的柔和接觸陰影：讓機關和底圖分開 */
+  private contactShadow(root: THREE.Object3D, x: number, y: number, size: number, opacity: number, sx = 1): void {
+    const m = new THREE.Mesh(
+      new THREE.PlaneGeometry(size * sx, size),
+      new THREE.MeshBasicMaterial({ map: softShadowTexture(), transparent: true, opacity, depthWrite: false, color: '#000000' }),
+    );
+    m.position.set(x, y, 0.025);
+    m.renderOrder = -1;
+    root.add(m);
+  }
+
+  /** 斜坡：透明壓克力底板 + 兩側護欄 + 支柱 + 地面陰影 */
+  private buildRamp(z: ZoneDef, el: ElementRT): void {
+    const spec = el.spec as Extract<ElementSpec, { kind: 'ramp' }>;
+    const r = this.game.physics.layerOf(z.id, spec.id).ramp!;
+    // 細分折線，讓高度平滑
+    const pts: { p: V; h: number; n: V }[] = [];
+    for (let i = 0; i < r.path.length - 1; i++) {
+      const a = r.path[i];
+      const b = r.path[i + 1];
+      const l = r.cum[i + 1] - r.cum[i];
+      const steps = Math.max(1, Math.ceil(l / 1.2));
+      for (let k = 0; k < steps + (i === r.path.length - 2 ? 1 : 0); k++) {
+        const u = k / steps;
+        pts.push({ p: [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u], h: rampHeight(r, r.cum[i] + l * u), n: [0, 0] });
+      }
+    }
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[Math.max(i - 1, 0)].p;
+      const b = pts[Math.min(i + 1, pts.length - 1)].p;
+      const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      pts[i].n = [-(b[1] - a[1]) / l, (b[0] - a[0]) / l];
+    }
+    const hw = r.width / 2 + 0.25;
+    const strip = (fn: (q: (typeof pts)[number], side: number) => [number, number, number]) => {
+      const pos: number[] = [];
+      const idx: number[] = [];
+      pts.forEach((q, i) => {
+        pos.push(...fn(q, -1), ...fn(q, 1));
+        if (i > 0) {
+          const o = (i - 1) * 2;
+          idx.push(o, o + 1, o + 2, o + 1, o + 3, o + 2);
+        }
+      });
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setIndex(idx);
+      g.computeVertexNormals();
+      return g;
+    };
+    const floorMat = new THREE.MeshStandardMaterial({ color: '#bcd6e4', transparent: true, opacity: 0.5, roughness: 0.15, metalness: 0.1, side: THREE.DoubleSide, depthWrite: false });
+    const floor = strip((q, side) => [q.p[0] + q.n[0] * hw * side, q.p[1] + q.n[1] * hw * side, q.h + 0.05]);
+    this.scene.add(new THREE.Mesh(floor, floorMat));
+    const wallMat = new THREE.MeshStandardMaterial({ color: '#e8f2f8', transparent: true, opacity: 0.32, roughness: 0.1, side: THREE.DoubleSide, depthWrite: false });
+    const gold = new THREE.MeshStandardMaterial({ color: '#d4a548', roughness: 0.3, metalness: 0.85 });
+    for (const side of [-1, 1]) {
+      const wall = strip((q, k) => [q.p[0] + q.n[0] * hw * side, q.p[1] + q.n[1] * hw * side, q.h + (k > 0 ? 2.2 : 0.05)]);
+      this.scene.add(new THREE.Mesh(wall, wallMat));
+      const rim = new THREE.CatmullRomCurve3(pts.map((q) => new THREE.Vector3(q.p[0] + q.n[0] * hw * side, q.p[1] + q.n[1] * hw * side, q.h + 2.2)));
+      this.scene.add(new THREE.Mesh(new THREE.TubeGeometry(rim, pts.length * 2, 0.16, 6, false), gold));
+    }
+    // 支柱
+    const step = Math.max(1, Math.round(10 / 1.2));
+    for (let i = step; i < pts.length - 1; i += step) {
+      const q = pts[i];
+      if (q.h < 1.5) continue;
+      for (const side of [-1, 1]) {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, q.h, 8).rotateX(Math.PI / 2), gold);
+        post.position.set(q.p[0] + q.n[0] * hw * side, q.p[1] + q.n[1] * hw * side, q.h / 2);
+        this.scene.add(post);
+      }
+    }
+    // 地面上的影子（隨高度往右下偏）
+    const sh = strip((q, side) => [q.p[0] + q.n[0] * hw * side + q.h * 0.12, q.p[1] + q.n[1] * hw * side - q.h * 0.18, 0.03]);
+    const shm = new THREE.Mesh(sh, new THREE.MeshBasicMaterial({ color: '#000000', transparent: true, opacity: 0.22, depthWrite: false }));
+    shm.renderOrder = -1;
+    this.scene.add(shm);
+  }
+
+  /** 高台：抬高的檯面（有自己的底圖）+ 側裙 + 影子 */
+  private buildDeck(z: ZoneDef, spec: Extract<ElementSpec, { kind: 'deck' }>): void {
+    const o = z.origin;
+    const world = spec.outline.map((p) => new THREE.Vector2(o[0] + p[0], o[1] + p[1]));
+    const shape = new THREE.Shape(world);
+    const xs = spec.outline.map((p) => p[0]);
+    const ys = spec.outline.map((p) => p[1]);
+    const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    const ppc = 16;
+    const c = document.createElement('canvas');
+    c.width = Math.round((x1 - x0) * ppc);
+    c.height = Math.round((y1 - y0) * ppc);
+    const g = c.getContext('2d')!;
+    g.setTransform(ppc, 0, 0, -ppc, -x0 * ppc, y1 * ppc);
+    g.fillStyle = spec.color ?? '#e8dcc0';
+    g.fillRect(x0, y0, x1 - x0, y1 - y0);
+    z.deckArt?.[spec.id]?.(g);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    // ShapeGeometry 的 UV 就是頂點座標，換算到貼圖範圍
+    tex.repeat.set(1 / (x1 - x0), 1 / (y1 - y0));
+    tex.offset.set(-(x0 + o[0]) / (x1 - x0), -(y0 + o[1]) / (y1 - y0));
+    const top = new THREE.Mesh(new THREE.ShapeGeometry(shape), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.5, color: PLAYFIELD_TINT }));
+    top.position.z = spec.z;
+    this.scene.add(top);
+    const skirt = new THREE.Mesh(
+      new THREE.ExtrudeGeometry(shape, { depth: spec.z - 0.02, bevelEnabled: false }),
+      new THREE.MeshStandardMaterial({ color: '#1a1210', roughness: 0.35, metalness: 0.15 }),
+    );
+    this.scene.add(skirt);
+    const edge = new THREE.LineLoop(
+      new THREE.BufferGeometry().setFromPoints(world.map((v) => new THREE.Vector3(v.x, v.y, spec.z + 0.03))),
+      new THREE.LineBasicMaterial({ color: '#d4a548' }),
+    );
+    this.scene.add(edge);
+    const shadow = new THREE.Mesh(
+      new THREE.ShapeGeometry(new THREE.Shape(world.map((v) => new THREE.Vector2(v.x + spec.z * 0.15, v.y - spec.z * 0.22)))),
+      new THREE.MeshBasicMaterial({ color: '#000000', transparent: true, opacity: 0.3, depthWrite: false }),
+    );
+    shadow.position.z = 0.03;
+    shadow.renderOrder = -1;
+    this.scene.add(shadow);
+  }
+
   private buildRails(): void {
     const gold = new THREE.MeshStandardMaterial({ color: '#d4a548', roughness: 0.25, metalness: 0.9 });
     for (const r of this.game.table.rails) {
       const from = this.game.zones.get(r.from)!;
       const to = this.game.zones.get(r.to)!;
-      const start: [number, number, number] = [from.origin[0], from.origin[1] + 78, 8];
+      const start: [number, number, number] = r.start ?? [from.origin[0], from.origin[1] + from.bounds[3] - 4, 8];
       const endLocal = to.serve.kind === 'kick' ? to.serve.at : ([0, 40] as V);
       const end: [number, number, number] = [to.origin[0] + endLocal[0], to.origin[1] + endLocal[1] + 3, 8];
       const pts = [start, ...r.via, end].map((p) => new THREE.Vector3(...p));
@@ -540,13 +722,125 @@ export class TableView {
     }
   }
 
-  targetRect(): Rect {
+  private tourGroup: THREE.Group | null = null;
+  private tourGhost: { mesh: THREE.Mesh; ring: THREE.Mesh; pts: THREE.Vector3[]; t: number } | null = null;
+
+  /** 導覽：畫出擊球軌跡（金色虛線）、擊球點光圈，並讓半透明的球沿軌跡反覆跑 */
+  showShot(path: [number, number, number][] | null): void {
+    if (this.tourGroup) {
+      this.scene.remove(this.tourGroup);
+      this.tourGroup.traverse((o) => {
+        if (o instanceof THREE.Mesh) {
+          o.geometry.dispose();
+          (o.material as THREE.Material).dispose();
+        }
+      });
+    }
+    this.tourGroup = null;
+    this.tourGhost = null;
+    if (!path || path.length < 2) return;
+    const grp = new THREE.Group();
+    const pts = path.map(([x, y, z]) => new THREE.Vector3(x, y, z));
+    // 軌跡：每 1.4 cm 一顆金點（細線在手機上看不清楚）
+    const dots: THREE.Vector3[] = [];
+    let acc = 0;
+    for (let i = 1; i < pts.length; i++) {
+      acc += pts[i].distanceTo(pts[i - 1]);
+      if (acc >= 1.4) {
+        acc = 0;
+        dots.push(pts[i]);
+      }
+    }
+    // 深色外圈墊底：淺色檯面（發心）上也看得清
+    const dotLayer = (r: number, color: string, order: number) => {
+      const mesh = new THREE.InstancedMesh(
+        new THREE.SphereGeometry(r, 8, 6),
+        new THREE.MeshBasicMaterial({ color, depthTest: false, transparent: true, opacity: 0.95 }),
+        Math.max(dots.length, 1),
+      );
+      const m = new THREE.Matrix4();
+      dots.forEach((d, i) => mesh.setMatrixAt(i, m.makeTranslation(d.x, d.y, d.z)));
+      mesh.count = dots.length;
+      mesh.renderOrder = order;
+      return mesh;
+    };
+    const halo = dotLayer(0.62, '#2a1606', 9);
+    const line = dotLayer(0.42, '#ffd36a', 10);
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(BALL_R * 1.4, BALL_R * 1.9, 32),
+      new THREE.MeshBasicMaterial({ color: '#ffd36a', transparent: true, opacity: 0.9, depthTest: false }),
+    );
+    ring.position.set(pts[0].x, pts[0].y, pts[0].z - BALL_R + 0.1);
+    ring.renderOrder = 11;
+    const ghost = new THREE.Mesh(
+      new THREE.SphereGeometry(BALL_R, 20, 14),
+      new THREE.MeshBasicMaterial({ color: '#fff4d0', transparent: true, opacity: 0.75, depthTest: false }),
+    );
+    ghost.renderOrder = 12;
+    grp.add(halo, line, ring, ghost);
+    this.scene.add(grp);
+    this.tourGroup = grp;
+    this.tourGhost = { mesh: ghost, ring, pts, t: 0 };
+  }
+
+  private animateTour(dt: number): void {
+    const gh = this.tourGhost;
+    if (!gh) return;
+    // 每圈：停在擊球點 0.6 秒 → 沿軌跡跑 → 停 0.4 秒
+    const runT = (gh.pts.length * SAMPLE_EVERY * DT) / (this.game.table.timeScale ?? 1);
+    gh.t = (gh.t + dt) % (runT + 1);
+    const u = THREE.MathUtils.clamp((gh.t - 0.6) / runT, 0, 1);
+    const f = u * (gh.pts.length - 1);
+    const i = Math.min(Math.floor(f), gh.pts.length - 2);
+    gh.mesh.position.lerpVectors(gh.pts[i], gh.pts[i + 1], f - i);
+    const pulse = 1 + 0.25 * Math.sin(performance.now() / 160);
+    gh.ring.scale.setScalar(pulse);
+  }
+
+  /** 導覽時由外部指定的鏡頭框 */
+  focusOverride: Rect | null = null;
+  private speedEnv = 0;
+  private activeArea: string | null = null;
+
+  /**
+   * 鏡頭要框的範圍：
+   * - 鐵軌上：整張版面
+   * - 球在特色小區域：拉近到該區域
+   * - 其他：寬度框住整個區塊，高度隨球速在「打把區」與「整個區塊」之間伸縮（跑得快、跑得遠就拉遠）
+   */
+  targetRect(dt = 0): Rect {
     const g = this.game;
+    if (this.focusOverride) return this.focusOverride;
     if (g.mode === 'rail') return this.overview;
-    const z = g.zoneAt(g.physics.ballPos());
-    if (z) return this.zoneRects.get(z.id)!;
-    if (g.mode === 'gone' || g.mode === 'held') return this.zoneRects.get(g.zone.id)!;
-    return this.overview;
+    const p = g.physics.ballPos();
+    const z = g.mode === 'gone' ? g.zone : (g.zoneAt(p) ?? (g.mode === 'held' ? g.zone : null));
+    if (!z) return this.overview;
+    const zr = this.zoneRects.get(z.id)!;
+    const v = g.physics.ball.linvel();
+    const speed = g.mode === 'free' ? Math.hypot(v.x, v.y) : 0;
+    // 峰值保持：衝出去時立刻拉遠，慢慢才收回來
+    this.speedEnv = Math.max(speed, this.speedEnv * Math.exp(-dt * 1.1));
+    const lx = p[0] - z.origin[0];
+    const ly = p[1] - z.origin[1];
+    const layer = g.physics.ballLayer?.id ?? 'ground';
+    const inArea = (a: NonNullable<ZoneDef['areas']>[number], pad: number) =>
+      (!a.layer || a.layer === layer) && lx > a.rect[0] - pad && lx < a.rect[2] + pad && ly > a.rect[1] - pad && ly < a.rect[3] + pad;
+    // 遲滯：已在區域內時放寬 3 cm 才算離開，避免邊界抖動
+    const cur = z.areas?.find((a) => a.id === this.activeArea);
+    const area = cur && inArea(cur, 3) && this.speedEnv < 260 ? cur : z.areas?.find((a) => inArea(a, 0) && this.speedEnv < 200);
+    this.activeArea = area?.id ?? null;
+    if (area) {
+      const [ax0, ay0, ax1, ay1] = area.rect;
+      return [z.origin[0] + ax0 - 3, z.origin[1] + ay0 - 3, z.origin[0] + ax1 + 3, z.origin[1] + ay1 + 3];
+    }
+    const H = zr[3] - zr[1];
+    const near = Math.min(H, 92);
+    const k = THREE.MathUtils.smoothstep(this.speedEnv, 120, 380);
+    const vh = near + (H - near) * k;
+    // 前瞻：往球前進的方向多看一點；球低時貼齊區塊底部（打把一定在畫面裡）
+    const cy = THREE.MathUtils.clamp(p[1] + v.y * 0.12 * (g.mode === 'free' ? 1 : 0), zr[1] + vh / 2, zr[3] - vh / 2);
+    const bottom = ly < 30 ? zr[1] : cy - vh / 2;
+    return [zr[0], bottom, zr[2], bottom + vh];
   }
 
   private lampIntensity(state: LampState, t: number): number {
@@ -561,9 +855,11 @@ export class TableView {
     const [bx, by, bz] = g.ball3();
     this.ball.position.set(bx, by, bz);
     this.ball.visible = g.mode !== 'gone';
-    this.ballShadow.position.set(bx + 0.5, by - 0.6, 0.05);
+    // 影子落在球所在那一層的檯面上
+    const floorZ = Math.max(0, bz - BALL_R);
+    this.ballShadow.position.set(bx + 0.5 + floorZ * 0.12, by - 0.6 - floorZ * 0.18, floorZ + 0.05);
     this.ballShadow.visible = this.ball.visible;
-    this.ballShadow.scale.setScalar(1 + (bz - BALL_R) * 0.08);
+    this.ballShadow.scale.setScalar(g.mode === 'rail' ? 1 + (bz - BALL_R) * 0.08 : 1);
     if (g.mode === 'rail' && g.rail) {
       // 鐵軌上的球：沿曲線
       const [x, y, z] = sampleRail(g.rail.points, g.rail.t);
@@ -603,7 +899,8 @@ export class TableView {
       f.mat.emissiveIntensity = since < 0.12 ? 1.1 : f.el.spec.kind === 'bumper' && !f.el.spec.sprite ? 0.15 : 0;
     }
 
-    this.rig.update(this.targetRect(), dt);
+    this.animateTour(dt);
+    this.rig.update(this.targetRect(dt), dt);
     this.renderer.render(this.scene, this.camera);
   }
 }

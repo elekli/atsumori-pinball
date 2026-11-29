@@ -5,6 +5,7 @@ import { TableView } from './render/scene';
 import { atsumoriTable } from './tables/atsumori';
 import { Sfx } from './ui/audio';
 import { Overlay, preloadPortraits } from './ui/overlay';
+import { playTour } from './tour/player';
 
 async function boot() {
   const root = document.getElementById('app')!;
@@ -26,7 +27,26 @@ async function boot() {
   const table = atsumoriTable;
   preloadPortraits(['atsumori', 'allies', 'flute', 'rensho', 'flee', 'punish', 'hide']);
 
+  const tourKey = (zoneId: string) => `pinball:tour:${table.id}:${zoneId}`;
+  const seen = (zoneId: string): boolean => {
+    try {
+      return localStorage.getItem(tourKey(zoneId)) === '1';
+    } catch {
+      return false;
+    }
+  };
+  // view 在 game 之後才建立；hook 只會在遊戲開始後被呼叫
+  let view: TableView;
   const game: Game = new Game(table, {
+    tour: async (zone, force) => {
+      if (!zone.tour?.length || (!force && seen(zone.id))) return;
+      await playTour(zone, view, overlay);
+      try {
+        localStorage.setItem(tourKey(zone.id), '1');
+      } catch {
+        /* 私密模式等：下次再導覽一次 */
+      }
+    },
     narrate: (card) => overlay.card(card),
     toast: (t) => overlay.toast(t),
     sound: (k) => sfx.play(k),
@@ -40,7 +60,8 @@ async function boot() {
         .then(() => game.restartZone());
     },
   });
-  const view = new TableView(canvas, game);
+  view = new TableView(canvas, game);
+  overlay.onTourButton = () => void game.replayTour();
   document.getElementById('loading')?.remove();
 
   // ---- 輸入：左右半邊 = 左右打把；球在出球道時，任何觸碰 = 拉發射桿 ----
@@ -107,6 +128,7 @@ async function boot() {
     last = now;
     if (!overlay.cardOpen) game.update(dt);
     view.render(dt);
+    overlay.showTourButton(!!game.zone.tour?.length && !overlay.cardOpen && game.mode !== 'rail');
     overlay.update(game.score, game.balls, table.balls, game.zone.name, game.mode === 'plunger', game.plungerCharge);
     requestAnimationFrame(frame);
   };

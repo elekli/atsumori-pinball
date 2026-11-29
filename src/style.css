@@ -415,3 +415,102 @@ body {
     transition: none !important;
   }
 }
+
+/* ---------- 導覽 ---------- */
+.hud-tour {
+  position: absolute;
+  top: calc(var(--safe-top) + 44px);
+  left: 16px;
+  z-index: 3;
+  min-height: 32px;
+  padding: 4px 12px;
+  font: 700 0.8rem var(--serif-ja);
+  letter-spacing: 0.15em;
+  color: var(--washi);
+  background: rgba(21, 16, 12, 0.7);
+  border: 1px solid var(--kin);
+  border-radius: 999px;
+  cursor: pointer;
+  display: none;
+}
+
+.hud-tour.show {
+  display: block;
+}
+
+.tour {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--safe-bottom) + 12px);
+  z-index: 9;
+  width: min(calc(100% - 24px), 440px);
+  padding: 14px 16px 12px;
+  color: var(--ink);
+  background: linear-gradient(var(--washi), var(--washi-deep));
+  border-top: 4px solid var(--shu);
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.6);
+  transform: translate(-50%, 16px);
+  opacity: 0;
+  transition: opacity 0.25s, transform 0.25s;
+}
+
+.tour.open {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+.tour-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.tour-count {
+  font: 700 0.8rem var(--serif-ja);
+  color: var(--shu);
+  font-variant-numeric: tabular-nums;
+}
+
+.tour-title {
+  margin: 0;
+  font: 800 1.1rem var(--serif-ja);
+}
+
+.tour-text {
+  margin: 6px 0 8px;
+  font-size: 0.92rem;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.tour-hint {
+  display: inline-block;
+  margin-bottom: 4px;
+  padding: 2px 10px;
+  font: 800 0.85rem var(--serif-ja);
+  color: #fbeedd;
+  background: var(--ai);
+  border-radius: 2px;
+}
+
+.tour-row {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 12px;
+}
+
+.tour-row .card-btn {
+  margin: 6px 0 0;
+}
+
+.tour-skip {
+  min-height: 44px;
+  padding: 0 8px;
+  font: 700 0.85rem var(--serif-ja);
+  color: var(--ink);
+  background: none;
+  border: 0;
+  text-decoration: underline;
+  cursor: pointer;
+}

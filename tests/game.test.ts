@@ -30,12 +30,13 @@ describe('game flow', () => {
   it('A saucer is unlit until the bank is down, then rails to B', async () => {
     const { g, log } = mk();
     await g.enterZone('A');
-    g.physics.release([-4, 73.5], [0, -5]);
+    const oki = g.physics.layerOf('A', 'oki');
+    g.physics.release([-13, 110.5], [0, -5], oki);
     await run(g, 1.5);
     expect(log).toContain('toast:還沒喊住他');
     expect(g.zone.id).toBe('A');
     g.flags.called = true;
-    g.physics.release([-4, 73.5], [0, -5]);
+    g.physics.release([-13, 110.5], [0, -5], oki);
     await run(g, 0.3);
     expect(log).toContain('card:組討');
     expect(g.mode).toBe('rail');
@@ -58,7 +59,7 @@ describe('game flow', () => {
   it('sinking the 隱 saucer in C ends with hide', async () => {
     const { g, log } = mk();
     await g.enterZone('C');
-    g.physics.release([-27 + 14, 200 + 64], [0, 30]);
+    g.physics.release([-30 + 17.5, 290 + 123], [0, -5], g.physics.layerOf('C', 'yami'));
     await run(g, 1);
     expect(log).toContain('ending:hide');
   });
@@ -66,12 +67,12 @@ describe('game flow', () => {
   it('ball save, then three drains → game over, restart keeps the zone', async () => {
     const { g, log } = mk();
     await g.enterZone('B');
-    g.physics.release([0, 103], [0, -50]);
+    g.physics.release([0, 178], [0, -50]);
     await run(g, 0.5);
     expect(log.some((l) => l.startsWith('toast:球保'))).toBe(true);
     expect(g.balls).toBe(3);
     g.ballSaveUntil = 0;
-    for (let i = 0; i < 3; i++) { g.ballSaveUntil = 0; g.physics.release([0, 103], [0, -50]); await run(g, 0.5); }
+    for (let i = 0; i < 3; i++) { g.ballSaveUntil = 0; g.physics.release([0, 178], [0, -50]); await run(g, 0.5); }
     expect(log).toContain('over:B');
     g.restartZone();
     await run(g, 0.1);

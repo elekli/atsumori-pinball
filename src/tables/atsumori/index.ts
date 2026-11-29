@@ -1,6 +1,6 @@
 import type { TableDef, ZoneApi, ZoneDef } from '../../engine/types';
 import { ZONE_BOUNDS, zoneA, zoneB, zoneC, zoneD } from './geometry';
-import { artA, artB, artC, artD } from './art';
+import { artA, artB, artC, artD, deckOki, deckSanmon, deckYami } from './art';
 import { CARDS, ENDINGS } from './story';
 
 // 抉擇用的連擊判定：只看「連續」打中同一靶，打到另一靶就從那一靶的 1 重新算。
@@ -20,11 +20,38 @@ const zA: ZoneDef = {
   id: 'A',
   name: '須磨の浦',
   origin: [0, 0],
-  bounds: ZONE_BOUNDS,
+  bounds: ZONE_BOUNDS.A,
+  areas: [
+    { id: 'oki', rect: [-23, 100, -3, 128], layer: 'oki' },
+    { id: 'pops', rect: [4, 96, 21, 124], layer: 'ground' },
+  ],
   elements: zoneA(),
   serve: { kind: 'plunger', plunger: 'plunger' },
   ballSave: 10,
+  tour: [
+    {
+      focus: [-11, 49],
+      radius: 11,
+      title: '返せや',
+      text: '先擊倒左邊「返」「せ」「や」三支倒靶，喊住那名往海裡逃的武者。',
+      shot: { flipper: 'R', at: 0.85, target: 'd1' },
+    },
+    {
+      focus: [8, 72],
+      radius: 12,
+      title: '入海',
+      text: '喊住之後，射上右邊的斜坡「入海」，追進海裡。力道不夠會滾回來。',
+      shot: { flipper: 'L', at: 0.5, target: 'kumi' },
+    },
+    {
+      focus: [-13, 114],
+      radius: 13,
+      title: '沖',
+      text: '斜坡通往左上的高台「沖」，「組討」托盤就在上面。還沒喊住他，球會被彈開，順著左邊的回球道落下。',
+    },
+  ],
   art: artA,
+  deckArt: { oki: deckOki },
   onEnter(api) {
     api.flags.called = false;
     for (const id of ['d1', 'd2', 'd3', 'l1', 'l2', 'l3']) api.lamp(id, 'blink');
@@ -40,7 +67,7 @@ const zA: ZoneDef = {
     if (ev.type === 'bank' && ev.bank === 'call') {
       api.flags.called = true;
       api.lamp('kumi', 'blink');
-      api.toast('他勒馬回頭了——射進「組討」');
+      api.toast('他勒馬回頭了——射上「入海」斜坡');
     }
     if (ev.type === 'saucer' && ev.id === 'kumi') {
       if (!api.flags.called) {
@@ -66,11 +93,27 @@ function streakLamps(api: ZoneApi, s: Streak) {
 const zB: ZoneDef = {
   id: 'B',
   name: '組討',
-  origin: [0, 100],
-  bounds: ZONE_BOUNDS,
+  origin: [0, 175],
+  bounds: ZONE_BOUNDS.B,
   elements: zoneB(),
   art: artB,
   serve: { kind: 'kick', at: [-17, 70], vel: [45, -25] },
+  tour: [
+    {
+      focus: [-16, 52],
+      radius: 11,
+      title: '助',
+      text: '「助」在左邊。連續打中同一靶三次才算定案；中途打到另一靶，就從那一靶重新數。',
+      shot: { flipper: 'R', at: 0.8, target: 'spare' },
+    },
+    {
+      focus: [16, 52],
+      radius: 11,
+      title: '斬',
+      text: '「斬」在右邊，用另一支打把打。',
+      shot: { flipper: 'L', at: 0.8, target: 'slay' },
+    },
+  ],
   async onEnter(api) {
     api.flags.streak = { side: null, count: 0 } satisfies Streak;
     streakLamps(api, api.flags.streak as Streak);
@@ -114,11 +157,46 @@ function tallyLamps(api: ZoneApi) {
 const zC: ZoneDef = {
   id: 'C',
   name: '三途',
-  origin: [-27, 200],
-  bounds: ZONE_BOUNDS,
+  origin: [-30, 290],
+  bounds: ZONE_BOUNDS.C,
+  areas: [
+    { id: 'yami', rect: [1, 99, 22, 127], layer: 'yami' },
+    { id: 'moon', rect: [-8, 80, 7, 98], layer: 'ground' },
+  ],
   elements: zoneC(),
   art: artC,
-  serve: { kind: 'kick', at: [-6, 72], vel: [-30, -30] },
+  deckArt: { yami: deckYami },
+  serve: { kind: 'kick', at: [-9, 80], vel: [-25, -30] },
+  tour: [
+    {
+      focus: [-15, 61],
+      radius: 11,
+      title: '逃',
+      text: '「逃」「罰」各打三次就定案。',
+      shot: { flipper: 'R', at: 0.7, target: 'flee' },
+    },
+    {
+      focus: [16, 54],
+      radius: 11,
+      title: '罰',
+      text: '「罰」在右邊。',
+      shot: { flipper: 'L', at: 0.8, target: 'punish' },
+    },
+    {
+      focus: [-9, 75],
+      radius: 13,
+      title: '影',
+      text: '左邊的窄斜坡「影」繞過月下，通往右上的高台「闇」。入口很窄，只有一個角度上得去。',
+      shot: { flipper: 'R', at: 0.55, target: 'yami' },
+    },
+    {
+      focus: [12, 112],
+      radius: 13,
+      title: '隱',
+      text: '高台上有自己的打把，跟左打把一起動。石頭擋在「隱」前面，只有從尖端擦過去的球進得了。',
+      shot: { flipper: 'DL', at: 0.85, target: 'hide' },
+    },
+  ],
   async onEnter(api) {
     api.flags.flee = 0;
     api.flags.punish = 0;
@@ -152,11 +230,39 @@ const LANES = ['ao', 'ha', 'fue'];
 const zD: ZoneDef = {
   id: 'D',
   name: '發心',
-  origin: [27, 200],
-  bounds: ZONE_BOUNDS,
+  origin: [30, 290],
+  bounds: ZONE_BOUNDS.D,
+  areas: [
+    { id: 'sanmon', rect: [6, 92, 22, 114], layer: 'sanmon' },
+    { id: 'lanes', rect: [-13, 121, 13, 137], layer: 'ground' },
+  ],
   elements: zoneD(),
   art: artD,
+  deckArt: { sanmon: deckSanmon },
   serve: { kind: 'kick', at: [6, 72], vel: [30, -30] },
+  tour: [
+    {
+      focus: [0, 128],
+      radius: 13,
+      title: '青葉の笛',
+      text: '最上方「青」「葉」「笛」三條滾道全部點亮。每按一次打把，亮燈就左右輪轉一格：把暗的那條轉到球會落下的地方。',
+      shot: { flipper: 'L', at: 0.85, target: 'fue' },
+    },
+    {
+      focus: [-8, 75],
+      radius: 13,
+      title: '山道',
+      text: '三燈全亮後，射上左邊的斜坡「山道」。球落在高台「山門」上，滾進「寺」。',
+      shot: { flipper: 'R', at: 0.5, target: 'tera' },
+    },
+    {
+      focus: [22, 50],
+      radius: 10,
+      title: '下山道',
+      text: '「寺」還沒亮，球會沿右邊的下山道落到右上打把；從這裡也打得上山道。',
+      shot: { flipper: 'UR', at: 0.75, target: 'yamamichi' },
+    },
+  ],
   async onEnter(api) {
     for (const id of LANES) api.lamp(id, 'off');
     api.lamp('tera', 'off');
@@ -174,7 +280,7 @@ const zD: ZoneDef = {
       api.lamp(ev.id, 'on');
       if (LANES.every((id) => api.lampState(id) === 'on') && api.lampState('tera') === 'off') {
         api.lamp('tera', 'blink');
-        api.toast('青葉の笛——射進「寺」');
+        api.toast('青葉の笛——射上「山道」，輕輕送進「寺」');
       }
     }
     if (ev.type === 'saucer' && ev.id === 'tera') {
@@ -200,9 +306,10 @@ export const atsumoriTable: TableDef = {
   timeScale: 0.8,
   intro: CARDS.intro,
   rails: [
-    { from: 'A', to: 'B', via: [[6, 82, 12], [31, 92, 16], [31, 150, 16], [0, 186, 14]] },
-    { from: 'B', to: 'C', via: [[0, 185, 14], [-20, 192, 16], [-54, 220, 16], [-54, 265, 16], [-40, 282, 12]] },
-    { from: 'B', to: 'D', via: [[0, 185, 14], [20, 192, 16], [54, 220, 16], [54, 265, 16], [40, 282, 12]] },
+    // 「組討」在 A 左上的高台：鐵軌從高台往上、沿 B 左側落到 B 的出球點
+    { from: 'A', to: 'B', start: [-13, 112, 9], via: [[-14, 135, 18], [-31, 160, 20], [-31, 235, 18], [-24, 248, 12]] },
+    { from: 'B', to: 'C', start: [0, 255, 8], via: [[0, 262, 14], [-28, 272, 16], [-58, 300, 18], [-58, 360, 16], [-44, 372, 12]] },
+    { from: 'B', to: 'D', start: [0, 255, 8], via: [[0, 262, 14], [28, 272, 16], [58, 300, 18], [58, 360, 16], [40, 364, 12]] },
   ],
   endings: ENDINGS,
 };

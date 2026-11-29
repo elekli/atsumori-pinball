@@ -8,6 +8,8 @@ import type { ElementSpec, GameEvent, V } from './types';
 export const DT = 1 / 240;
 export const GRAVITY = 165; // cm/s²，約為真實 6.5° 傾角的 1.5 倍，手機上手感較俐落
 export const MAX_SPEED = 620;
+/** 斜坡上「坡度 1」對應的沿坡減速度（cm/s²）：坡度 0.2 的斜坡約減速 120 */
+export const SLOPE_G = 600;
 
 export type Rapier = typeof RAPIER;
 
@@ -30,7 +32,134 @@ export interface FlipperRT {
   angle: number; // 目前世界角度（rad）
   body: RAPIER.RigidBody;
   active: boolean;
+  /** 所在層的 key（zone:layer） */
+  layer: string;
 }
+
+/** 一層檯面：地面、斜坡或高台。碰撞分組用 index（每區塊內 0..15） */
+export interface LayerRT {
+  key: string; // zone:id
+  zone: string;
+  id: string;
+  index: number;
+  kind: 'ground' | 'ramp' | 'deck';
+  /** 高台高度（地面 0；斜坡看 ramp.heights） */
+  z: number;
+  ramp?: RampRT;
+  /** 高台外框（世界座標）：球掉出外框就落回地面 */
+  outline?: V[];
+}
+
+function inside(poly: V[], p: V): boolean {
+  let c = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, yi] = poly[i];
+    const [xj, yj] = poly[j];
+    if (yi > p[1] !== yj > p[1] && p[0] < ((xj - xi) * (p[1] - yi)) / (yj - yi) + xi) c = !c;
+  }
+  return c;
+}
+
+/** 折線從頭取到沿線距離 upTo（與 path 同參數化，給平移後的護欄用） */
+function headOf(side: V[], cum: number[], upTo: number): V[] {
+  const out: V[] = [side[0]];
+  for (let i = 1; i < side.length; i++) {
+    if (cum[i] >= upTo) {
+      const u = (upTo - cum[i - 1]) / (cum[i] - cum[i - 1]);
+      out.push([side[i - 1][0] + (side[i][0] - side[i - 1][0]) * u, side[i - 1][1] + (side[i][1] - side[i - 1][1]) * u]);
+      return out;
+    }
+    out.push(side[i]);
+  }
+  return out;
+}
+
+export interface RampRT {
+  path: V[]; // 世界座標
+  cum: number[]; // 每點累積長度
+  len: number;
+  heights: number[];
+  width: number;
+  from: string; // layer key
+  to: string;
+}
+
+/** 點投影到折線：回傳沿線距離 s、側向距離 lat、切線 */
+export function projectPath(path: V[], cum: number[], p: V): { s: number; lat: number; t: V; seg: number } {
+  let best = { s: 0, lat: Infinity, t: [1, 0] as V, seg: 0, d: Infinity };
+  for (let i = 0; i < path.length - 1; i++) {
+    const a = path[i];
+    const b = path[i + 1];
+    const dx = b[0] - a[0];
+    const dy = b[1] - a[1];
+    const l = Math.hypot(dx, dy);
+    const t: V = [dx / l, dy / l];
+    let u = (p[0] - a[0]) * t[0] + (p[1] - a[1]) * t[1];
+    const first = i === 0;
+    const last = i === path.length - 2;
+    // 端點外延（判斷是否已出入口／出口）
+    const uc = Math.min(Math.max(u, first ? -Infinity : 0), last ? Infinity : l);
+    const qx = a[0] + t[0] * uc;
+    const qy = a[1] + t[1] * uc;
+    const d = Math.hypot(p[0] - qx, p[1] - qy);
+    if (d < best.d) {
+      const lat = (p[0] - a[0]) * -t[1] + (p[1] - a[1]) * t[0];
+      u = uc;
+      best = { s: cum[i] + u, lat, t, seg: i, d };
+    }
+  }
+  return { s: best.s, lat: best.lat, t: best.t, seg: best.seg };
+}
+
+export function rampHeight(r: { cum: number[]; heights: number[] }, s: number): number {
+  const { cum, heights } = r;
+  if (s <= 0) return heights[0];
+  for (let i = 1; i < cum.length; i++) {
+    if (s <= cum[i]) {
+      const u = (s - cum[i - 1]) / (cum[i] - cum[i - 1]);
+      return heights[i - 1] + (heights[i] - heights[i - 1]) * u;
+    }
+  }
+  return heights[heights.length - 1];
+}
+
+export function cumulative(path: V[]): number[] {
+  const cum = [0];
+  for (let i = 1; i < path.length; i++) cum.push(cum[i - 1] + Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1]));
+  return cum;
+}
+
+/** 折線左右平移（斜接）：回傳 [左, 右] 兩條 */
+export function offsetPath(path: V[], half: number): [V[], V[]] {
+  const L: V[] = [];
+  const R: V[] = [];
+  for (let i = 0; i < path.length; i++) {
+    const a = path[Math.max(i - 1, 0)];
+    const b = path[Math.min(i + 1, path.length - 1)];
+    const dx = b[0] - a[0];
+    const dy = b[1] - a[1];
+    const l = Math.hypot(dx, dy);
+    let n: V = [-dy / l, dx / l];
+    // 斜接長度補償
+    if (i > 0 && i < path.length - 1) {
+      const t1 = norm2([path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1]]);
+      const n1: V = [-t1[1], t1[0]];
+      const k = 1 / Math.max(0.5, n[0] * n1[0] + n[1] * n1[1]);
+      n = [n[0] * k, n[1] * k];
+    }
+    L.push([path[i][0] + n[0] * half, path[i][1] + n[1] * half]);
+    R.push([path[i][0] - n[0] * half, path[i][1] - n[1] * half]);
+  }
+  return [L, R];
+}
+
+function norm2(v: V): V {
+  const l = Math.hypot(v[0], v[1]);
+  return [v[0] / l, v[1] / l];
+}
+
+const groups = (layerIndex: number) => ((1 << layerIndex) << 16) | 0xffff;
+const ballGroups = (layerIndex: number) => (0xffff << 16) | (1 << layerIndex);
 
 export interface ElementRT {
   key: string;
@@ -68,7 +197,11 @@ export class Physics {
   byHandle = new Map<number, ElementRT>();
   input = { left: false, right: false };
   time = 0;
+  layers = new Map<string, LayerRT>();
+  /** 球目前所在層 */
+  ballLayer: LayerRT | null = null;
   private prevVel: V = [0, 0];
+  private prevPos: V = [0, 0];
 
   constructor() {
     this.world = new RAPIER.World({ x: 0, y: -GRAVITY });
@@ -89,11 +222,60 @@ export class Physics {
   }
 
   addZone(zone: string, origin: V, specs: ElementSpec[]): void {
+    // 先登記每一層，機關才知道自己的碰撞分組
+    const add = (id: string, kind: LayerRT['kind'], z: number): LayerRT => {
+      const index = [...this.layers.values()].filter((l) => l.zone === zone).length;
+      if (index > 15) throw new Error(`zone ${zone}: too many layers`);
+      const l: LayerRT = { key: `${zone}:${id}`, zone, id, index, kind, z };
+      this.layers.set(l.key, l);
+      return l;
+    };
+    const ground = add('ground', 'ground', 0);
+    if (!this.ballLayer) this.setBallLayer(ground);
+    for (const s of specs) {
+      if (s.kind === 'deck') add(s.id, 'deck', s.z).outline = s.outline.map((p) => W(origin, p));
+      if (s.kind === 'ramp') {
+        const path = s.path.map((p) => W(origin, p));
+        const cum = cumulative(path);
+        add(s.id, 'ramp', 0).ramp = {
+          path,
+          cum,
+          len: cum[cum.length - 1],
+          heights: s.heights,
+          width: s.width,
+          from: `${zone}:${s.from ?? 'ground'}`,
+          to: `${zone}:${s.to ?? 'ground'}`,
+        };
+      }
+    }
     for (const spec of specs) this.addElement(zone, origin, spec);
+  }
+
+  layerOf(zone: string, id = 'ground'): LayerRT {
+    const l = this.layers.get(`${zone}:${id}`);
+    if (!l) throw new Error(`unknown layer ${zone}:${id}`);
+    return l;
+  }
+
+  setBallLayer(l: LayerRT): void {
+    this.ballLayer = l;
+    this.ballCollider.setCollisionGroups(ballGroups(l.index));
+  }
+
+  /** 球離檯面的高度（球心 z） */
+  ballHeight(): number {
+    const l = this.ballLayer;
+    if (!l) return BALL_R;
+    if (l.kind === 'ramp') {
+      const r = l.ramp!;
+      return BALL_R + rampHeight(r, projectPath(r.path, r.cum, this.ballPos()).s);
+    }
+    return BALL_R + l.z;
   }
 
   private fixed(desc: RAPIER.ColliderDesc, el: ElementRT, restitution = 0.45, friction = 0.05): RAPIER.Collider {
     desc.setRestitution(restitution).setFriction(friction);
+    desc.setCollisionGroups(groups(this.layerOf(el.zone, el.spec.layer).index));
     const c = this.world.createCollider(desc);
     el.colliders.push(c);
     this.byHandle.set(c.handle, el);
@@ -227,7 +409,11 @@ export class Physics {
           pts.push(r0 * Math.cos(a), r0 * Math.sin(a));
           pts.push(spec.length + r1 * Math.cos(a), r1 * Math.sin(a));
         }
-        const desc = RAPIER.ColliderDesc.convexHull(new Float32Array(pts))!.setRestitution(0.25).setFriction(0.35);
+        const flLayer = this.layerOf(zone, spec.layer);
+        const desc = RAPIER.ColliderDesc.convexHull(new Float32Array(pts))!
+          .setRestitution(0.25)
+          .setFriction(0.35)
+          .setCollisionGroups(groups(flLayer.index));
         const c = this.world.createCollider(desc, body);
         el.colliders.push(c);
         this.byHandle.set(c.handle, el);
@@ -244,9 +430,29 @@ export class Physics {
           angle: restRad,
           body,
           active: false,
+          layer: flLayer.key,
         });
         break;
       }
+      case 'ramp': {
+        const r = this.layerOf(zone, spec.id).ramp!;
+        const [L, R] = offsetPath(r.path, spec.width / 2);
+        const g = groups(this.layerOf(zone, spec.id).index);
+        // 入口那一小段護欄也立在出發層上：從側面來的球會被擋，只能從正面進
+        const fromG = groups(this.layers.get(r.from)!.index);
+        const head = Math.min(4, r.len);
+        for (const side of [L, R]) {
+          for (const [pts, grp] of [[side, g], [headOf(side, r.cum, head), fromG]] as const) {
+            const c = this.world.createCollider(
+              RAPIER.ColliderDesc.polyline(new Float32Array(pts.flat())).setRestitution(0.3).setFriction(0.02).setCollisionGroups(grp),
+            );
+            el.colliders.push(c);
+            this.byHandle.set(c.handle, el);
+          }
+        }
+        break;
+      }
+      case 'deck':
       case 'lamp':
         break;
     }
@@ -282,9 +488,12 @@ export class Physics {
   /** 推進一個固定步長，回傳這一步發生的碰撞事件 */
   step(): PhysicsHit[] {
     this.updateFlippers(DT);
+    this.applySlope();
     const v0 = this.ball.linvel();
     this.prevVel = [v0.x, v0.y];
+    this.prevPos = this.ballPos();
     this.world.step(this.queue);
+    this.updateLayer();
     this.time += DT;
     const hits: PhysicsHit[] = [];
     const bh = this.ballCollider.handle;
@@ -302,6 +511,71 @@ export class Physics {
     const s = Math.hypot(v.x, v.y);
     if (s > MAX_SPEED) this.ball.setLinvel({ x: (v.x / s) * MAX_SPEED, y: (v.y / s) * MAX_SPEED }, true);
     return hits;
+  }
+
+  /** 斜坡上的沿坡重力 */
+  private applySlope(): void {
+    const l = this.ballLayer;
+    if (!l?.ramp || !this.ball.isDynamic()) return;
+    const r = l.ramp;
+    const { s, t } = projectPath(r.path, r.cum, this.ballPos());
+    const ds = 0.5;
+    const slope = (rampHeight(r, s + ds) - rampHeight(r, s - ds)) / (2 * ds);
+    const v = this.ball.linvel();
+    const a = -SLOPE_G * slope * DT;
+    this.ball.setLinvel({ x: v.x + t[0] * a, y: v.y + t[1] * a }, true);
+  }
+
+  /** 進出斜坡：穿過入口就上坡；滾回入口外就回原層；走完就進到目的層 */
+  private updateLayer(): void {
+    const l = this.ballLayer;
+    if (!l || !this.ball.isDynamic()) return;
+    const p = this.ballPos();
+    if (l.ramp) {
+      const r = l.ramp;
+      const { s } = projectPath(r.path, r.cum, p);
+      if (s < -BALL_R * 0.5) this.setBallLayer(this.layers.get(r.from)!);
+      else if (s > r.len) this.setBallLayer(this.layers.get(r.to)!);
+      return;
+    }
+    // 高台上：從斜坡出口倒退回去就順著斜坡滾下；掉出外框就落回地面
+    if (l.kind === 'deck') {
+      for (const cand of this.layers.values()) {
+        const r = cand.ramp;
+        if (!r || r.to !== l.key) continue;
+        const { s, lat } = projectPath(r.path, r.cum, p);
+        const { s: s0 } = projectPath(r.path, r.cum, this.prevPos);
+        if (s0 > r.len && s <= r.len && Math.abs(lat) < r.width / 2) {
+          this.setBallLayer(cand);
+          return;
+        }
+      }
+      if (l.outline && !inside(l.outline, p)) {
+        this.setBallLayer(this.layerOf(l.zone));
+        return;
+      }
+    }
+    for (const cand of this.layers.values()) {
+      const r = cand.ramp;
+      if (!r || r.from !== l.key) continue;
+      const a = r.path[0];
+      const b = r.path[1];
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      const t: V = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
+      const s0 = (this.prevPos[0] - a[0]) * t[0] + (this.prevPos[1] - a[1]) * t[1];
+      const s1 = (p[0] - a[0]) * t[0] + (p[1] - a[1]) * t[1];
+      const lat = (p[0] - a[0]) * -t[1] + (p[1] - a[1]) * t[0];
+      if (s0 < 0 && s1 >= 0 && Math.abs(lat) < r.width / 2) {
+        this.setBallLayer(cand);
+        return;
+      }
+    }
+  }
+
+  /** 釋放 Rapier 世界（導覽模擬用完即丟的世界要呼叫） */
+  free(): void {
+    this.queue.free();
+    this.world.free();
   }
 
   ballPos(): V {
@@ -390,9 +664,12 @@ export class Physics {
     this.ball.setNextKinematicTranslation({ x: at[0], y: at[1] });
   }
 
-  release(at: V, vel: V): void {
+  /** 放出球；layer 指定所在層（預設不變） */
+  release(at: V, vel: V, layer?: LayerRT): void {
+    if (layer) this.setBallLayer(layer);
     this.ball.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
     this.ball.setTranslation({ x: at[0], y: at[1] }, true);
+    this.prevPos = at;
     this.ball.setLinvel({ x: vel[0], y: vel[1] }, true);
     this.ball.setAngvel(0, true);
   }

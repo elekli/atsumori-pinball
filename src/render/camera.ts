@@ -3,7 +3,7 @@ import * as THREE from 'three';
 /** [x0, y0, x1, y1]（世界座標） */
 export type Rect = [number, number, number, number];
 
-// 鏡頭：球在區塊內 → 拉近框住該區塊；在鐵軌上或區塊之間 → 拉遠看整張版面。
+// 鏡頭：追 TableView.targetRect() 給的框（區塊、特色小區域、整張版面）。
 // 以指數平滑追目標，避免切換時跳動。
 
 const TILT = (16 * Math.PI) / 180;
@@ -33,9 +33,11 @@ export class CameraRig {
 
   update(r: Rect, dt: number): void {
     const { c, d } = this.fit(r);
+    // 拉遠比拉近快：速度感來自突然拉開的視野
     const k = 1 - Math.exp(-dt * 3.2);
+    const kd = 1 - Math.exp(-dt * (d > this.dist ? 4.5 : 1.8));
     this.center.lerp(c, k);
-    this.dist += (d - this.dist) * k;
+    this.dist += (d - this.dist) * kd;
     this.apply();
   }
 

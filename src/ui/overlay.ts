@@ -25,6 +25,9 @@ export class Overlay {
   private gauge = el('div', 'gauge');
   private gaugeFill = el('div', 'gauge-fill');
   private hint = el('div', 'hint');
+  private tourBtn = el('button', 'hud-tour', '導覽');
+  /** HUD 的「導覽」按鈕 */
+  onTourButton: (() => void) | null = null;
   private toastTimer = 0;
   private openCards = 0;
   get cardOpen(): boolean {
@@ -35,7 +38,49 @@ export class Overlay {
     this.hud.append(this.scoreEl, this.zoneEl, this.ballsEl);
     this.gauge.append(this.gaugeFill, el('span', 'gauge-label', '按住蓄力・放開發射'));
     this.hint.append(el('span', '', '左打把'), el('span', '', '右打把'));
-    root.append(this.hud, this.toastEl, this.gauge, this.hint);
+    this.tourBtn.setAttribute('aria-label', '重看這一段的導覽');
+    this.tourBtn.addEventListener('click', () => this.onTourButton?.());
+    root.append(this.hud, this.toastEl, this.gauge, this.hint, this.tourBtn);
+  }
+
+  showTourButton(on: boolean): void {
+    this.tourBtn.classList.toggle('show', on);
+  }
+
+  /** 導覽的一步：畫面下方的說明條，不遮住鏡頭拉近的目標 */
+  tourStep(step: { index: number; total: number; title: string; text: string; hint?: string }): Promise<'next' | 'skip'> {
+    return new Promise((resolve) => {
+      this.openCards++;
+      const wrap = el('div', 'tour');
+      wrap.setAttribute('role', 'dialog');
+      wrap.setAttribute('aria-label', `導覽 ${step.index + 1}／${step.total}：${step.title}`);
+      const head = el('div', 'tour-head');
+      head.append(el('span', 'tour-count', `${step.index + 1}／${step.total}`), el('h3', 'tour-title', step.title));
+      wrap.append(head, el('p', 'tour-text', step.text));
+      if (step.hint) wrap.append(el('div', 'tour-hint', step.hint));
+      const row = el('div', 'tour-row');
+      const last = step.index === step.total - 1;
+      const skip = el('button', 'tour-skip', '略過導覽');
+      const next = el('button', 'card-btn tour-next', last ? '開始' : '下一步');
+      if (!last) row.append(skip);
+      row.append(next);
+      wrap.append(row);
+      this.root.append(wrap);
+      requestAnimationFrame(() => wrap.classList.add('open'));
+      let settled = false;
+      const done = (r: 'next' | 'skip') => {
+        // 淡出的 250ms 內兩顆按鈕都還點得到：只結算一次
+        if (settled) return;
+        settled = true;
+        this.openCards--;
+        wrap.classList.remove('open');
+        setTimeout(() => wrap.remove(), 250);
+        resolve(r);
+      };
+      next.addEventListener('click', () => done('next'), { once: true });
+      skip.addEventListener('click', () => done('skip'), { once: true });
+      setTimeout(() => next.focus({ preventScroll: true }), 200);
+    });
   }
 
   update(score: number, balls: number, maxBalls: number, zoneName: string, plunger: boolean, charge: number): void {

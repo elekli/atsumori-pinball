@@ -9,6 +9,8 @@ export interface FrameOptions {
   plunger?: boolean;
   flipperLength?: number;
   slings?: boolean;
+  /** 發射桿速度 [最小, 最大]；檯面越長要越大 */
+  plungerSpeed?: [number, number];
 }
 
 export const BALL_R = 1.35;
@@ -109,8 +111,8 @@ export function standardFrame(opts: FrameOptions = {}): ElementSpec[] {
         [PLUNGER_INNER_X, H - hw - 5],
       ],
       gateArmY: H - hw + 4,
-      minSpeed: 110,
-      maxSpeed: 270,
+      minSpeed: opts.plungerSpeed?.[0] ?? 110,
+      maxSpeed: opts.plungerSpeed?.[1] ?? 270,
     });
   }
   return els;

@@ -6,7 +6,13 @@ export type V = [number, number];
 
 export type LampState = 'off' | 'on' | 'blink';
 
-export type ElementSpec =
+/**
+ * 機關。`layer` 指定它屬於哪一層（預設 'ground' 地面層）；
+ * 球只和自己所在那一層的機關碰撞，斜坡（ramp）與高台（deck）各自是一層。
+ */
+export type ElementSpec = ElementKinds & { layer?: string };
+
+type ElementKinds =
   | { kind: 'wall'; id?: string; points: V[]; closed?: boolean; restitution?: number; visible?: boolean }
   | { kind: 'post'; id?: string; at: V; r: number; restitution?: number }
   | {
@@ -43,11 +49,27 @@ export type ElementSpec =
       gateArmY: number;
       minSpeed: number;
       maxSpeed: number;
-    };
+    }
+  /**
+   * 斜坡：沿 path 的一條有兩側護欄的球道，自成一層。
+   * 球從 path[0] 往前穿過入口就上坡；速度不夠會滾回 from 層，走到盡頭就進入 to 層。
+   */
+  | {
+      kind: 'ramp';
+      id: string;
+      path: V[];
+      width: number;
+      /** 每個 path 點離地面的高度（cm） */
+      heights: number[];
+      from?: string;
+      to?: string;
+    }
+  /** 高台：抬高的一塊小檯面，自成一層；外框牆要另外用 layer=deck 的 wall 畫（方便留開口） */
+  | { kind: 'deck'; id: string; outline: V[]; z: number; color?: string };
 
 export type ServeSpec =
   | { kind: 'plunger'; plunger: string }
-  | { kind: 'kick'; at: V; vel: V };
+  | { kind: 'kick'; at: V; vel: V; layer?: string };
 
 export type GameEvent =
   | { type: 'hit'; id: string } // standup target
@@ -101,8 +123,38 @@ export interface ZoneDef {
   ballSave?: number;
   /** 檯面圖：在 canvas 上畫底圖（座標已轉為區塊座標，1 單位 = 1 cm） */
   art?: (g: CanvasRenderingContext2D) => void;
+  /** 高台的檯面圖（區塊座標），key = deck id */
+  deckArt?: Record<string, (g: CanvasRenderingContext2D) => void>;
+  /** 特色小區域：球進入時鏡頭拉近 */
+  areas?: AreaDef[];
+  /** 首次進入時的導覽 */
+  tour?: TourStep[];
   onEnter?(api: ZoneApi): void | Promise<void>;
   onEvent?(api: ZoneApi, ev: GameEvent): void;
+}
+
+export interface AreaDef {
+  id: string;
+  /** [x0, y0, x1, y1]（區塊座標） */
+  rect: [number, number, number, number];
+  /** 只在球位於這一層時才算進入（預設任何層） */
+  layer?: string;
+}
+
+/** 導覽的一步：鏡頭拉到 focus，顯示說明；有 shot 就畫出從打把某一段打出去的實際軌跡 */
+export interface TourStep {
+  focus: V;
+  /** 拉近時的半徑（cm），預設 10 */
+  radius?: number;
+  title: string;
+  text: string;
+  shot?: {
+    flipper: string;
+    /** 擊球點在打把上的位置：0 = 轉軸，1 = 尖端 */
+    at: number;
+    /** 這一擊應該打中的機關 id（測試會驗證） */
+    target: string;
+  };
 }
 
 export interface EndingDef {
@@ -113,6 +165,8 @@ export interface EndingDef {
 export interface RailDef {
   from: string;
   to: string;
+  /** 繪圖用的起點（世界座標）；實際出發點是球被吸住的位置。預設區塊頂端 */
+  start?: [number, number, number];
   /** 中途控制點（世界座標，z 為高度） */
   via: [number, number, number][];
 }

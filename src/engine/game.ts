@@ -17,6 +17,8 @@ export interface GameHooks {
   ending(id: string, score: number): void;
   gameOver(zone: string): void;
   sound?(kind: string): void;
+  /** 進區塊時的導覽（由 UI 決定要不要播：例如只播第一次） */
+  tour?(zone: ZoneDef, force?: boolean): Promise<void>;
 }
 
 const SCORES: Record<GameEvent['type'], number> = {
@@ -106,6 +108,20 @@ export class Game {
     this.pauseDepth++;
     try {
       await z.onEnter?.(this.api(z));
+      if (z.tour?.length) await this.hooks.tour?.(z);
+    } finally {
+      this.pauseDepth--;
+    }
+  }
+
+  /** 重看目前區塊的導覽（暫停遊戲） */
+  async replayTour(): Promise<void> {
+    const z = this.zone;
+    if (!z.tour?.length || this.paused || this.ended || this.mode === 'rail') return;
+    this.pauseDepth++;
+    this.physics.input.left = this.physics.input.right = false;
+    try {
+      await this.hooks.tour?.(z, true);
     } finally {
       this.pauseDepth--;
     }
@@ -120,12 +136,12 @@ export class Game {
       const pl = this.physics.element(z.id, z.serve.plunger)!;
       const spec = pl.spec as Extract<typeof pl.spec, { kind: 'plunger' }>;
       const x = (spec.lane[0] + spec.lane[1]) / 2;
-      this.physics.release(this.toWorld(z, [x, spec.restY + BALL_R + 0.05]), [0, 0]);
+      this.physics.release(this.toWorld(z, [x, spec.restY + BALL_R + 0.05]), [0, 0], this.physics.layerOf(z.id));
       this.physics.setGate(pl, false);
       this.gateArmed = false;
       this.mode = 'plunger';
     } else {
-      this.physics.release(this.toWorld(z, z.serve.at), z.serve.vel);
+      this.physics.release(this.toWorld(z, z.serve.at), z.serve.vel, this.physics.layerOf(z.id, z.serve.layer));
       this.mode = 'free';
     }
   }
@@ -332,7 +348,8 @@ export class Game {
     const p = this.physics.ballPos();
     const rail = this.railFor(this.zone.id, to);
     const end: V = dest.serve.kind === 'kick' ? this.toWorld(dest, dest.serve.at) : this.toWorld(dest, [0, 40]);
-    const pts: [number, number, number][] = [[p[0], p[1], BALL_R], [p[0], p[1] + 2, 8], ...(rail?.via ?? []), [end[0], end[1] + 3, 8], [end[0], end[1], BALL_R]];
+    const h = this.physics.ballHeight();
+    const pts: [number, number, number][] = [[p[0], p[1], h], [p[0], p[1] + 2, h + 7], ...(rail?.via ?? []), [end[0], end[1] + 3, 8], [end[0], end[1], BALL_R]];
     let len = 0;
     for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1], pts[i][2] - pts[i - 1][2]);
     this.physics.hold();
@@ -396,7 +413,7 @@ export class Game {
   ball3(): [number, number, number] {
     if (this.mode === 'rail' && this.rail) return sampleRail(this.rail.points, this.rail.t);
     const [x, y] = this.physics.ballPos();
-    return [x, y, BALL_R];
+    return [x, y, this.physics.ballHeight()];
   }
 }
 
