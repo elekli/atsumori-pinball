@@ -4,3 +4,4 @@ dist
 *.png
 !public/**/*.png
 .DS_Store
+.netlify/
