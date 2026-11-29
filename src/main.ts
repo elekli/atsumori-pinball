@@ -1,0 +1,123 @@
+import './style.css';
+import { Game } from './engine/game';
+import { initRapier } from './engine/physics';
+import { TableView } from './render/scene';
+import { atsumoriTable } from './tables/atsumori';
+import { Sfx } from './ui/audio';
+import { Overlay, preloadPortraits } from './ui/overlay';
+
+async function boot() {
+  const root = document.getElementById('app')!;
+  const canvas = document.getElementById('view') as HTMLCanvasElement;
+  const overlay = new Overlay(root);
+  const sfx = new Sfx();
+
+  await Promise.all([
+    initRapier(),
+    Promise.race([
+      Promise.all([
+        document.fonts.load('700 32px "Shippori Mincho B1"', '敦盛熊谷返せや助斬'),
+        document.fonts.load('400 16px "Noto Serif TC"', '敦盛熊谷'),
+      ]),
+      new Promise((r) => setTimeout(r, 2500)),
+    ]),
+  ]);
+
+  const table = atsumoriTable;
+  preloadPortraits(['atsumori', 'allies', 'flute', 'rensho', 'flee', 'punish', 'hide']);
+
+  const game: Game = new Game(table, {
+    narrate: (card) => overlay.card(card),
+    toast: (t) => overlay.toast(t),
+    sound: (k) => sfx.play(k),
+    ending: (id, score) => {
+      const e = table.endings.find((x) => x.id === id)!;
+      void overlay.card(e.card, `得分 ${score.toLocaleString('en-US')}`).then(() => location.reload());
+    },
+    gameOver: () => {
+      void overlay
+        .card({ title: '力盡き', body: ['三球皆失。從這一段重新來過。'], button: '重來此段' })
+        .then(() => game.restartZone());
+    },
+  });
+  const view = new TableView(canvas, game);
+  document.getElementById('loading')?.remove();
+
+  // ---- 輸入：左右半邊 = 左右打把；球在出球道時，任何觸碰 = 拉發射桿 ----
+  const pointers = new Map<number, 'left' | 'right' | 'plunger'>();
+  const sync = () => {
+    const vals = [...pointers.values()];
+    game.setFlipper('left', vals.includes('left') || keys.left);
+    game.setFlipper('right', vals.includes('right') || keys.right);
+    game.setPlunger(vals.includes('plunger') || keys.plunger);
+  };
+  const keys = { left: false, right: false, plunger: false };
+  canvas.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    sfx.unlock();
+    overlay.showHint(false);
+    const kind = game.mode === 'plunger' ? 'plunger' : e.clientX < window.innerWidth / 2 ? 'left' : 'right';
+    pointers.set(e.pointerId, kind);
+    canvas.setPointerCapture(e.pointerId);
+    sync();
+  });
+  const up = (e: PointerEvent) => {
+    pointers.delete(e.pointerId);
+    sync();
+  };
+  canvas.addEventListener('pointerup', up);
+  canvas.addEventListener('pointercancel', up);
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+  const keyMap: Record<string, keyof typeof keys> = {
+    ArrowLeft: 'left',
+    KeyZ: 'left',
+    ShiftLeft: 'left',
+    ArrowRight: 'right',
+    Slash: 'right',
+    ShiftRight: 'right',
+    Space: 'plunger',
+    ArrowDown: 'plunger',
+    Enter: 'plunger',
+  };
+  window.addEventListener('keydown', (e) => {
+    const k = keyMap[e.code];
+    if (!k || overlay.cardOpen) return;
+    e.preventDefault();
+    sfx.unlock();
+    keys[k] = true;
+    sync();
+  });
+  window.addEventListener('keyup', (e) => {
+    const k = keyMap[e.code];
+    if (!k) return;
+    keys[k] = false;
+    sync();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      pointers.clear();
+      keys.left = keys.right = keys.plunger = false;
+      sync();
+    }
+  });
+
+  let last = performance.now();
+  const frame = (now: number) => {
+    const dt = Math.min((now - last) / 1000, 0.05);
+    last = now;
+    if (!overlay.cardOpen) game.update(dt);
+    view.render(dt);
+    overlay.update(game.score, game.balls, table.balls, game.zone.name, game.mode === 'plunger', game.plungerCharge);
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+
+  (window as unknown as { __pinball: unknown }).__pinball = { game, view, overlay };
+  overlay.showHint(true);
+  // ?zone=B|C|D 直接跳到某區塊（驗收用）
+  const jump = new URLSearchParams(location.search).get('zone');
+  if (jump && game.zones.has(jump)) await game.enterZone(jump);
+  else await game.start();
+}
+
+void boot();
