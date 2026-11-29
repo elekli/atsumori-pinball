@@ -52,9 +52,13 @@ PORTRAITS = {
         "Temple roofs and a bare plum tree, soft grey-blue sky."
     ),
     "flee": (
-        "Kumagai Naozane in red-laced armour riding a black horse at night away from the Genji camp, "
-        "turning his back on distant torches and white banners, crescent moon, dark pine forest of "
-        "Suma, wind-blown sleeves, determined lonely expression."
+        "Kumagai Naozane in red-laced armour riding a black horse at night, leaving the Genji camp. "
+        "Horse and rider are seen in three-quarter REAR view, galloping away from the viewer up a "
+        "mountain path into the dark pine forest of Suma toward the right edge. The distant Genji "
+        "torches and white banners are small, behind him at the lower left. His body faces forward, "
+        "the direction he rides, but his head and shoulders twist back over his left shoulder so his "
+        "face looks back down at the torches and banners he is abandoning: a last look back. "
+        "Crescent moon, wind-blown sleeves, lonely, resolved expression."
     ),
     "punish": (
         "Kumagai Naozane without helmet kneeling on a straw mat before a seated stern Genji general "

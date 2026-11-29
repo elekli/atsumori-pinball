@@ -25,9 +25,14 @@ export class Overlay {
   private gauge = el('div', 'gauge');
   private gaugeFill = el('div', 'gauge-fill');
   private hint = el('div', 'hint');
-  private tourBtn = el('button', 'hud-tour', '導覽');
+  private tools = el('div', 'hud-tools');
+  private tourBtn = el('button', 'hud-btn hud-tour', '導覽');
+  private pauseBtn = el('button', 'hud-btn hud-pause', '暫停');
+  private pausedBadge = el('div', 'paused-badge', '暫停中');
   /** HUD 的「導覽」按鈕 */
   onTourButton: (() => void) | null = null;
+  /** HUD 的「暫停／繼續」按鈕 */
+  onPauseButton: (() => void) | null = null;
   private toastTimer = 0;
   private openCards = 0;
   get cardOpen(): boolean {
@@ -40,11 +45,21 @@ export class Overlay {
     this.hint.append(el('span', '', '左打把'), el('span', '', '右打把'));
     this.tourBtn.setAttribute('aria-label', '重看這一段的導覽');
     this.tourBtn.addEventListener('click', () => this.onTourButton?.());
-    root.append(this.hud, this.toastEl, this.gauge, this.hint, this.tourBtn);
+    this.pauseBtn.addEventListener('click', () => this.onPauseButton?.());
+    this.tools.append(this.pauseBtn, this.tourBtn);
+    root.append(this.hud, this.toastEl, this.gauge, this.hint, this.tools, this.pausedBadge);
   }
 
-  showTourButton(on: boolean): void {
-    this.tourBtn.classList.toggle('show', on);
+  /** 每幀更新 HUD 按鈕：敘事卡／導覽開著時都收起來 */
+  updateTools(opts: { tour: boolean; pause: boolean; paused: boolean }): void {
+    this.tourBtn.classList.toggle('show', opts.tour && !opts.paused);
+    this.pauseBtn.classList.toggle('show', opts.pause);
+    const label = opts.paused ? '繼續' : '暫停';
+    if (this.pauseBtn.textContent !== label) {
+      this.pauseBtn.textContent = label;
+      this.pauseBtn.setAttribute('aria-pressed', String(opts.paused));
+    }
+    this.pausedBadge.classList.toggle('show', opts.paused);
   }
 
   /** 導覽的一步：畫面下方的說明條，不遮住鏡頭拉近的目標 */

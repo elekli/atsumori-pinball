@@ -6,7 +6,7 @@ import type { ElementSpec } from '../../engine/types';
 // A 須磨の浦：出球桿、三支倒靶、左側旋轉片；右側斜坡「入海」通往左上高台「沖」（「組討」托盤），右上海浪 pop bumper
 // B 組討：「助」「斬」兩支 standup，連擊三次定案；中央旋轉片
 // C 三途（放過之後）：「逃」「罰」兩靶；窄斜坡「影」上右上高台「闇」，用高台打把打進「隱」
-// D 發心（斬首之後）：最上方「青」「葉」「笛」滾道，點亮後射上左側「山道」進高台「山門」的「寺」
+// D 發心（斬首之後）：最上方「青」「葉」「笛」滾道與拱頂的鐘，點亮後射上左側「山道」進高台「山門」的「寺」
 
 export const ZONE_BOUNDS = {
   A: [-26, -4, 26, 152],
@@ -70,6 +70,9 @@ export function zoneC(): ElementSpec[] {
     { kind: 'bumper', sprite: 'moon', id: 'c1', at: [-4, 84], r: 2.5, label: '月' },
     { kind: 'bumper', sprite: 'moon', id: 'c2', at: [3, 89], r: 2.5, label: '月' },
     { kind: 'bumper', sprite: 'moon', id: 'c3', at: [-2.5, 94], r: 2.5, label: '月' },
+    // 上半部：打上去的球原本貼著兩側牆繞過圓拱又落回原處。拱頂與左上各一顆，把球打散到上半中央
+    { kind: 'bumper', sprite: 'moon', id: 'c4', at: [-3, 135.5], r: 2.5, label: '月' },
+    { kind: 'bumper', sprite: 'moon', id: 'c5', at: [-20.5, 112], r: 2.5, label: '月' },
     // 窄斜坡「影」：左中入口，往左上爬、繞過月下的 bumper，橫越到右上的高台「闇」
     { kind: 'ramp', id: 'kage', path: [[-9, 62], [-14.5, 86], [-15, 98], [-10, 107], [0, 111], [4.5, 111]], heights: [0, 5, 7, 7.5, 7.5, 7.5], width: 3.4, to: 'yami' },
     { kind: 'deck', id: 'yami', outline: [[1, 99], [22, 99], [22, 127], [1, 127]], z: 7, color: '#3b2f4a' },
@@ -110,9 +113,10 @@ export function zoneD(): ElementSpec[] {
     { kind: 'rollover', sprite: 'ha', id: 'ha', at: [0, 128], r: 1, label: '葉' },
     { kind: 'rollover', sprite: 'fue', id: 'fue', at: [6, 128], r: 1, label: '笛' },
     { kind: 'spinner', id: 'spinD', at: [17, 57], facing: 95, w: 3.6 },
-    { kind: 'bumper', sprite: 'bell', id: 'k1', at: [2, 49], r: 2.4, label: '鐘' },
-    { kind: 'bumper', sprite: 'bell', id: 'k2', at: [10, 50], r: 2.4, label: '鐘' },
-    { kind: 'bumper', sprite: 'bell', id: 'k3', at: [6, 42], r: 2.4, label: '鐘' },
+    // 鐘：拱頂一顆把繞拱的球擋進下方的三條滾道，左上兩顆接住落下的球（原本在打把上方，球上不去）
+    { kind: 'bumper', sprite: 'bell', id: 'k1', at: [0, 145], r: 2.4, label: '鐘' },
+    { kind: 'bumper', sprite: 'bell', id: 'k2', at: [-19, 111], r: 2.4, label: '鐘' },
+    { kind: 'bumper', sprite: 'bell', id: 'k3', at: [-13, 117], r: 2.4, label: '鐘' },
     // 斜坡「山道」：左中入口，爬上右上的高台「山門」；「寺」在高台斜坡上，球輕輕落下才會滾進去
     { kind: 'ramp', id: 'yamamichi', path: [[-8, 62], [-8, 88], [-5, 98], [0, 103], [9, 104]], heights: [0, 5, 7.5, 8, 8], width: 4.4, to: 'sanmon' },
     { kind: 'deck', id: 'sanmon', outline: [[6, 92], [22, 92], [22, 114], [6, 114]], z: 8, color: '#5a3a2a' },

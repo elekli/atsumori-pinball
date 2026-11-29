@@ -26,6 +26,6 @@ describe('tour hints', () => {
     expect(shotHint(C, { flipper: 'DL', at: 0.85, target: 'hide' })).toBe('高台打把（按左）・尖端');
     expect(shotHint(C, { flipper: 'R', at: 0.55, target: 'yami' })).toBe('右打把・中段');
     const D = atsumoriTable.zones.find((z) => z.id === 'D')!;
-    expect(shotHint(D, { flipper: 'UR', at: 0.75, target: 'yamamichi' })).toBe('右上打把・尖端');
+    expect(shotHint(D, D.tour!.find((s) => s.shot?.target === 'ao')!.shot!)).toBe('右上打把・中段');
   });
 });

@@ -45,8 +45,21 @@ export class Game {
   rail: Rail3 | null = null;
   /** 暫停層數（敘事卡、進區塊流程可重疊） */
   private pauseDepth = 0;
+  /** 玩家按的暫停（和敘事暫停分開記，互不解除對方） */
+  userPaused = false;
   get paused(): boolean {
+    return this.pauseDepth > 0 || this.userPaused;
+  }
+  /** 敘事卡或導覽正在進行（不含玩家按的暫停） */
+  get narrating(): boolean {
     return this.pauseDepth > 0;
+  }
+
+  setUserPaused(on: boolean): void {
+    this.userPaused = on;
+    this.physics.input.left = this.physics.input.right = false;
+    this.plungerHeld = false;
+    this.plungerCharge = 0;
   }
   plungerCharge = 0;
   plungerHeld = false;

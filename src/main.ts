@@ -62,6 +62,15 @@ async function boot() {
   });
   view = new TableView(canvas, game);
   overlay.onTourButton = () => void game.replayTour();
+  // 敘事卡、導覽（含鏡頭移動與軌跡播放的空檔）進行中都不能按暫停
+  const canPause = () => !overlay.cardOpen && !game.narrating && !game.ended;
+  const togglePause = () => {
+    if (!canPause()) return;
+    game.setUserPaused(!game.userPaused);
+    pointers.clear();
+    keys.left = keys.right = keys.plunger = false;
+  };
+  overlay.onPauseButton = togglePause;
   document.getElementById('loading')?.remove();
 
   // ---- 輸入：左右半邊 = 左右打把；球在出球道時，任何觸碰 = 拉發射桿 ----
@@ -101,6 +110,11 @@ async function boot() {
     Enter: 'plunger',
   };
   window.addEventListener('keydown', (e) => {
+    if ((e.code === 'KeyP' || e.code === 'Escape') && !e.repeat) {
+      e.preventDefault();
+      togglePause();
+      return;
+    }
     const k = keyMap[e.code];
     if (!k || overlay.cardOpen) return;
     e.preventDefault();
@@ -128,7 +142,11 @@ async function boot() {
     last = now;
     if (!overlay.cardOpen) game.update(dt);
     view.render(dt);
-    overlay.showTourButton(!!game.zone.tour?.length && !overlay.cardOpen && game.mode !== 'rail');
+    overlay.updateTools({
+      tour: !!game.zone.tour?.length && !overlay.cardOpen && game.mode !== 'rail',
+      pause: canPause() || game.userPaused,
+      paused: game.userPaused,
+    });
     overlay.update(game.score, game.balls, table.balls, game.zone.name, game.mode === 'plunger', game.plungerCharge);
     requestAnimationFrame(frame);
   };
