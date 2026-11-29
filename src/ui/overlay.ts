@@ -26,7 +26,10 @@ export class Overlay {
   private gaugeFill = el('div', 'gauge-fill');
   private hint = el('div', 'hint');
   private toastTimer = 0;
-  cardOpen = false;
+  private openCards = 0;
+  get cardOpen(): boolean {
+    return this.openCards > 0;
+  }
 
   constructor(private root: HTMLElement) {
     this.hud.append(this.scoreEl, this.zoneEl, this.ballsEl);
@@ -61,7 +64,7 @@ export class Overlay {
   /** 顯示敘事卡（含浮世繪立繪），按鈕按下後 resolve */
   card(card: NarrationCard, extra?: string): Promise<void> {
     return new Promise((resolve) => {
-      this.cardOpen = true;
+      this.openCards++;
       const wrap = el('div', `card${card.portrait ? ' has-portrait' : ''}`);
       wrap.setAttribute('role', 'dialog');
       wrap.setAttribute('aria-label', card.title);
@@ -88,9 +91,9 @@ export class Overlay {
       this.root.append(wrap);
       requestAnimationFrame(() => wrap.classList.add('open'));
       const close = () => {
+        this.openCards--;
         wrap.classList.remove('open');
         wrap.classList.add('closing');
-        this.cardOpen = false;
         setTimeout(() => wrap.remove(), 350);
         resolve();
       };

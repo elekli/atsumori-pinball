@@ -26,6 +26,7 @@ const zA: ZoneDef = {
   ballSave: 10,
   art: artA,
   onEnter(api) {
+    api.flags.called = false;
     for (const id of ['d1', 'd2', 'd3', 'l1', 'l2', 'l3']) api.lamp(id, 'blink');
     api.lamp('kumi', 'off');
     api.resetBank('call');

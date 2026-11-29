@@ -41,6 +41,6 @@ function reach(specs: ElementSpec[]) {
 describe('reachability', () => {
   it('zone A', () => { const r = reach(zoneA()); console.log('A', r); for (const k of ['d1','d2','d3','kumi']) expect(r.seen[k]).toBeGreaterThan(0); expect(r.escaped).toBe(0); });
   it('zone B', () => { const r = reach(zoneB()); console.log('B', r); for (const k of ['spare','slay']) expect(r.seen[k]).toBeGreaterThan(0); expect(r.escaped).toBe(0); });
-  it('zone C', () => { const r = reach(zoneC()); console.log('C', r); for (const k of ['flee','punish','hide']) expect(r.seen[k]).toBeGreaterThan(0); expect(r.escaped).toBe(0); });
+  it('zone C', () => { const r = reach(zoneC()); console.log('C', r); for (const k of ['flee','punish','hide']) expect(r.seen[k]).toBeGreaterThan(0); expect(r.seen.hide * 5).toBeLessThan(Math.min(r.seen.flee, r.seen.punish)); expect(r.escaped).toBe(0); });
   it('zone D', () => { const r = reach(zoneD()); console.log('D', r); for (const k of ['ao','ha','fue','tera']) expect(r.seen[k]).toBeGreaterThan(0); expect(r.escaped).toBe(0); });
 });

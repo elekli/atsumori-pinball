@@ -40,7 +40,11 @@ export class Game {
   lamps = new Map<string, LampState>(); // key zone:id
   flags: Record<string, unknown> = {};
   rail: Rail3 | null = null;
-  paused = false;
+  /** 暫停層數（敘事卡、進區塊流程可重疊） */
+  private pauseDepth = 0;
+  get paused(): boolean {
+    return this.pauseDepth > 0;
+  }
   plungerCharge = 0;
   plungerHeld = false;
   ballSaveUntil = 0;
@@ -97,16 +101,20 @@ export class Game {
     const z = this.zones.get(id)!;
     this.zone = z;
     this.zoneStartScore = this.score;
-    this.serve();
-    this.paused = true;
-    await z.onEnter?.(this.api(z));
-    this.paused = false;
+    this.serve(true);
+    this.pauseDepth++;
+    try {
+      await z.onEnter?.(this.api(z));
+    } finally {
+      this.pauseDepth--;
+    }
   }
 
-  serve(): void {
+  /** 出球；grantSave=新的一球（進區塊或失球後）才給球保，球保救回的球不再給 */
+  serve(grantSave: boolean): void {
     const z = this.zone;
     this.heldSaucer = null;
-    this.ballSaveUntil = this.physics.time + (z.ballSave ?? 8);
+    if (grantSave) this.ballSaveUntil = this.physics.time + (z.ballSave ?? 8);
     if (z.serve.kind === 'plunger') {
       const pl = this.physics.element(z.id, z.serve.plunger)!;
       const spec = pl.spec as Extract<typeof pl.spec, { kind: 'plunger' }>;
@@ -193,8 +201,11 @@ export class Game {
     }
 
     const hits = ph.step();
-    for (const h of hits) this.onHit(h.el, h.ev);
-    if (this.timers.length) {
+    for (const h of hits) {
+      if (this.paused) break; // 敘事卡開了，同一步其餘碰撞不再處理
+      this.onHit(h.el, h.ev);
+    }
+    if (this.timers.length && !this.paused) {
       const due = this.timers.filter((t) => t.at <= ph.time);
       this.timers = this.timers.filter((t) => t.at > ph.time);
       for (const t of due) t.fn();
@@ -292,8 +303,9 @@ export class Game {
   private onDrain(): void {
     if (this.mode !== 'free' && this.mode !== 'plunger') return;
     if (this.physics.time < this.ballSaveUntil) {
+      this.ballSaveUntil = 0;
       this.hooks.toast('球保：再來一次');
-      this.serve();
+      this.serve(false);
       return;
     }
     this.balls -= 1;
@@ -306,7 +318,7 @@ export class Game {
       return;
     }
     this.hooks.toast(`失球，剩 ${this.balls} 球`);
-    this.serve();
+    this.serve(true);
   }
 
   // ---------- 鐵軌 ----------
@@ -349,11 +361,14 @@ export class Game {
       },
       toast: (t) => game.hooks.toast(t),
       narrate: async (card) => {
-        game.paused = true;
+        game.pauseDepth++;
         game.physics.input.left = false;
         game.physics.input.right = false;
-        await game.hooks.narrate(card);
-        game.paused = false;
+        try {
+          await game.hooks.narrate(card);
+        } finally {
+          game.pauseDepth--;
+        }
       },
       capture: async () => {
         if (game.mode === 'held') return;

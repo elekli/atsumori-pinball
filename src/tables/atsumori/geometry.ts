@@ -104,6 +104,10 @@ export function zoneD(): ElementSpec[] {
   return [
     ...standardFrame(),
     ...guides,
+    // 右上打把：把球送往左側的「寺」
+    { kind: 'flipper', id: 'UR', side: 'right', pivot: [22.5, 40], length: 6.5, rest: -28, up: 26, r0: 0.9, r1: 0.5 },
+    { kind: 'post', at: [22.5, 40], r: 0.8 },
+    { kind: 'wall', id: 'urGuide', points: [[25, 46], [23.3, 41.2]] },
     { kind: 'rollover', id: 'ao', at: [-6, 63.5], r: 1, label: '青' },
     { kind: 'rollover', id: 'ha', at: [0, 63.5], r: 1, label: '葉' },
     { kind: 'rollover', id: 'fue', at: [6, 63.5], r: 1, label: '笛' },
