@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { Game } from '../src/engine/game';
+import { Game, SLOWMO, SPOT_TIME } from '../src/engine/game';
 import { initRapier } from '../src/engine/physics';
 import { atsumoriTable, pushStreak } from '../src/tables/atsumori';
 
@@ -12,6 +12,8 @@ function mk() {
     toast: (t) => log.push(`toast:${t}`),
     ending: (id) => log.push(`ending:${id}`),
     gameOver: (z) => log.push(`over:${z}`),
+    spotlight: (s) => log.push(s ? `spot:${s.title}` : 'spot:end'),
+    sound: (k) => log.push(`sound:${k}`),
   });
   return { g, log };
 }
@@ -38,6 +40,12 @@ describe('game flow', () => {
     g.flags.called = true;
     g.physics.release([-13, 110.5], [0, -5], oki);
     await run(g, 0.3);
+    // 先是慢動作特寫，說明為什麼達成，之後才出敘事卡
+    expect(log).toContain('spot:追上了');
+    expect(log).not.toContain('card:組討');
+    expect(g.spot).not.toBeNull();
+    await run(g, SPOT_TIME / SLOWMO);
+    expect(log.indexOf('spot:end')).toBeGreaterThan(log.indexOf('spot:追上了'));
     expect(log).toContain('card:組討');
     expect(g.mode).toBe('rail');
     await run(g, 6);
@@ -60,8 +68,36 @@ describe('game flow', () => {
     const { g, log } = mk();
     await g.enterZone('C');
     g.physics.release([-30 + 17.5, 290 + 123], [0, -5], g.physics.layerOf('C', 'yami'));
-    await run(g, 1);
+    await run(g, 1 + SPOT_TIME / SLOWMO);
+    expect(log).toContain('spot:隱');
     expect(log).toContain('ending:hide');
+  });
+
+  it('a drain during the slow-motion spotlight costs no ball', async () => {
+    const { g, log } = mk();
+    await g.enterZone('B');
+    void g.spotlight(g.zone, { title: 't', text: 'x' });
+    g.ballSaveUntil = 0;
+    g.physics.release([0, 178], [0, -50]);
+    await run(g, 0.4);
+    expect(g.balls).toBe(3);
+    expect(log.some((l) => l.startsWith('toast:失球'))).toBe(false);
+  });
+
+  it('ringing all three 管絃 bumpers plays the phrase and lights then clears the lamps', async () => {
+    const { g, log } = mk();
+    await g.enterZone('A');
+    for (const id of ['w1', 'w2']) g.dispatch(g.zone, { type: 'bumper', id });
+    expect(g.lamps.get('A:g1')).toBe('on');
+    expect(g.lamps.get('A:g3')).toBe('off');
+    g.dispatch(g.zone, { type: 'bumper', id: 'w3' });
+    expect(log).toContain('spot:拂曉的管絃');
+    expect(log).toContain('sound:kangen');
+    expect(g.lamps.get('A:g2')).toBe('off');
+    // 第二次只奏樂、不再特寫
+    for (const id of ['w1', 'w2', 'w3']) g.dispatch(g.zone, { type: 'bumper', id });
+    expect(log.filter((l) => l === 'spot:拂曉的管絃')).toHaveLength(1);
+    expect(log.filter((l) => l === 'sound:kangen')).toHaveLength(2);
   });
 
   it('ball save, then three drains → game over, restart keeps the zone', async () => {

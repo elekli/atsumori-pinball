@@ -28,7 +28,17 @@ type ElementKinds =
       r1?: number;
     }
   | { kind: 'sling'; id: string; tri: [V, V, V]; /** 會反彈的那條邊：tri[face[0]]→tri[face[1]] */ face: [number, number] }
-  | { kind: 'bumper'; id: string; at: V; r: number; label?: string; /** public/sprites/ 下的圖，取代文字 */ sprite?: string }
+  | {
+      kind: 'bumper';
+      id: string;
+      at: V;
+      r: number;
+      label?: string;
+      /** public/sprites/ 下的圖，取代文字 */
+      sprite?: string;
+      /** 打中時的音效名（取代預設的 bumper 音） */
+      sound?: string;
+    }
   | { kind: 'target'; id: string; at: V; /** 打擊面朝向（度） */ facing: number; w: number; label?: string }
   | { kind: 'drop'; id: string; bank: string; at: V; facing: number; w: number; label?: string }
   | { kind: 'rollover'; id: string; at: V; r: number; label?: string; sprite?: string }
@@ -107,6 +117,13 @@ export interface ZoneApi {
   transfer(zoneId: string): Promise<void>;
   /** 把托盤裡的球彈出 */
   eject(saucerId: string): void;
+  /**
+   * 達成目標：慢動作、鏡頭拉近到 focus（機關 id，預設為球的位置），說明為什麼達成。
+   * 慢動作結束後 resolve。
+   */
+  spotlight(spot: { title: string; text: string; focus?: string; /** 預設為 goal 鐘聲 */ sound?: string }): Promise<void>;
+  /** 播放音效 */
+  sound(kind: string): void;
   ending(id: string): void;
 }
 

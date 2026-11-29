@@ -30,10 +30,53 @@ function softShadowTexture(): THREE.Texture {
   return shadowTex;
 }
 
+/** 全畫面對比（感知空間、以中灰為軸）：1 = 原樣 */
+const CONTRAST = 1.22;
+const CUSTOM_TM_STUB = 'vec3 CustomToneMapping( vec3 color ) { return color; }';
+/** three 升版後樁的寫法變了就退回原本的 ACES（少了對比，但不會整個失去色調映射） */
+const CONTRAST_PATCHED = THREE.ShaderChunk.tonemapping_pars_fragment.includes(CUSTOM_TM_STUB);
+if (!CONTRAST_PATCHED) console.warn('CustomToneMapping stub not found; contrast boost disabled');
+if (CONTRAST_PATCHED) {
+  THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars_fragment.replace(
+    CUSTOM_TM_STUB,
+    `vec3 CustomToneMapping( vec3 color ) {
+      vec3 c = ACESFilmicToneMapping( color );
+      vec3 p = pow( max( c, vec3( 0.0 ) ), vec3( 1.0 / 2.2 ) );
+      p = clamp( ( p - 0.5 ) * ${CONTRAST.toFixed(3)} + 0.5, 0.0, 1.0 );
+      return pow( p, vec3( 2.2 ) );
+    }`,
+  );
+}
+
+/** 燈片：暗時壓成深色、亮時恢復原色並發光，外加光暈 */
+const LAMP_OFF_TINT = new THREE.Color('#6b5a48');
+const LAMP_ON_TINT = new THREE.Color('#ffffff');
+const LAMP_ON = 0.95;
+
+let glowTex: THREE.Texture | null = null;
+function glowTexture(): THREE.Texture {
+  if (glowTex) return glowTex;
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d')!;
+  const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grad.addColorStop(0, 'rgba(255,214,140,1)');
+  grad.addColorStop(0.5, 'rgba(255,190,90,0.55)');
+  grad.addColorStop(1, 'rgba(255,170,60,0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 64, 64);
+  glowTex = new THREE.CanvasTexture(c);
+  glowTex.colorSpace = THREE.SRGBColorSpace;
+  return glowTex;
+}
+
 interface LampVis {
   key: string;
   mat: THREE.MeshStandardMaterial;
   base: number;
+  /** 燈片（會隨亮暗換色）；靶身之類只調發光 */
+  insert?: boolean;
+  halo?: THREE.MeshBasicMaterial;
 }
 
 interface FlashVis {
@@ -148,7 +191,7 @@ export class TableView {
   ) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMapping = CONTRAST_PATCHED ? THREE.CustomToneMapping : THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.scene.background = new THREE.Color('#15100c');
@@ -393,7 +436,8 @@ export class TableView {
           const insert = new THREE.Mesh(new THREE.CircleGeometry(s.kind === 'drop' ? 1.7 : 2.1, 32), lm);
           insert.position.set(x + n[0] * off, y + n[1] * off, 0.04);
           root.add(insert);
-          this.lamps.push({ key: el.key, mat: lm, base: 0.12 }, { key: el.key, mat: face, base: 0 });
+          this.addLamp(root, el.key, lm, insert.position.x, insert.position.y, s.kind === 'drop' ? 1.7 : 2.1);
+          this.lamps.push({ key: el.key, mat: face, base: 0 });
           break;
         }
         case 'rollover':
@@ -409,14 +453,13 @@ export class TableView {
             emissiveIntensity: 0,
             roughness: 0.25,
             transparent: true,
-            // 有圖的燈片未點亮時壓暗，點亮靠 emissive
-            color: sprite ? '#a39887' : '#ffffff',
-            envMapIntensity: sprite ? 0.15 : 1,
+            envMapIntensity: 0.15,
           });
-          const m = new THREE.Mesh(new THREE.CircleGeometry(s.r * (s.kind === 'rollover' ? 2.2 : 1.35), 32), mat);
+          const rr = s.r * (s.kind === 'rollover' ? 2.2 : 1.35);
+          const m = new THREE.Mesh(new THREE.CircleGeometry(rr, 32), mat);
           m.position.set(x, y, 0.03);
           root.add(m);
-          this.lamps.push({ key: el.key, mat, base: 0 });
+          this.addLamp(root, el.key, mat, x, y, rr);
           if (s.kind === 'rollover') {
             const wire = new THREE.Mesh(new THREE.TorusGeometry(s.r * 0.9, 0.08, 6, 20, Math.PI), gold);
             wire.position.set(x, y, 0.1);
@@ -442,13 +485,12 @@ export class TableView {
             emissive: new THREE.Color('#ffd0a0'),
             emissiveIntensity: 0,
             roughness: 0.3,
-            color: s.sprite ? '#a39887' : '#ffffff',
-            envMapIntensity: s.sprite ? 0.15 : 1,
+            envMapIntensity: 0.15,
           });
           const lamp = new THREE.Mesh(new THREE.CircleGeometry(2.2, 32), mat);
           lamp.position.set(lx, ly, 0.04);
           root.add(lamp);
-          this.lamps.push({ key: el.key, mat, base: 0 });
+          this.addLamp(root, el.key, mat, lx, ly, 2.2);
           break;
         }
         case 'plunger': {
@@ -811,6 +853,15 @@ export class TableView {
   targetRect(dt = 0): Rect {
     const g = this.game;
     if (this.focusOverride) return this.focusOverride;
+    if (g.spot) {
+      // 達成目標的特寫：框住目標與球，至少 22 cm 見方
+      const [bx, by] = g.physics.ballPos();
+      const [ax, ay] = g.spot.at;
+      const cx = (ax + bx) / 2;
+      const cy = (ay + by) / 2;
+      const h = Math.max(11, Math.abs(ax - bx) / 2 + 5, Math.abs(ay - by) / 2 + 5);
+      return [cx - h, cy - h, cx + h, cy + h];
+    }
     if (g.mode === 'rail') return this.overview;
     const p = g.physics.ballPos();
     const z = g.mode === 'gone' ? g.zone : (g.zoneAt(p) ?? (g.mode === 'held' ? g.zone : null));
@@ -844,9 +895,31 @@ export class TableView {
   }
 
   private lampIntensity(state: LampState, t: number): number {
-    if (state === 'on') return 1.1;
-    if (state === 'blink') return Math.sin(t * 9) > 0 ? 1.1 : 0.05;
+    if (state === 'on') return LAMP_ON;
+    if (state === 'blink') return Math.sin(t * 9) > 0 ? LAMP_ON : 0;
     return 0;
+  }
+
+  /** 燈片：登記亮暗換色，並在下方加一圈光暈 */
+  private addLamp(root: THREE.Object3D, key: string, mat: THREE.MeshStandardMaterial, x: number, y: number, r: number): void {
+    const halo = new THREE.MeshBasicMaterial({
+      map: glowTexture(),
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const m = new THREE.Mesh(new THREE.CircleGeometry(r * 1.9, 32), halo);
+    m.position.set(x, y, 0.02);
+    // 光暈先畫，燈片蓋在上面：字不會被洗白
+    m.renderOrder = -1;
+    root.add(m);
+    // 燈片不反光：暗燈要真的暗，不能被環境光照成灰色
+    mat.roughness = 0.9;
+    mat.metalness = 0;
+    mat.envMapIntensity = 0;
+    mat.color.copy(LAMP_OFF_TINT);
+    this.lamps.push({ key, mat, base: 0, insert: true, halo });
   }
 
   render(dt: number): void {
@@ -877,8 +950,14 @@ export class TableView {
     for (const l of this.lamps) {
       const st = g.lamps.get(l.key) ?? 'off';
       const el = this.elByKey.get(l.key);
-      const flash = el?.hitAt !== undefined && now - el.hitAt < 0.15 ? 1.5 : 0;
-      l.mat.emissiveIntensity = Math.max(l.base, this.lampIntensity(st, t), flash);
+      const flash = el?.hitAt !== undefined && now - el.hitAt < 0.15 ? LAMP_ON : 0;
+      const it = Math.max(l.base, this.lampIntensity(st, t), flash);
+      l.mat.emissiveIntensity = it;
+      if (l.insert) {
+        const k = Math.min(1, it / LAMP_ON);
+        l.mat.color.copy(LAMP_OFF_TINT).lerp(LAMP_ON_TINT, k);
+        if (l.halo) l.halo.opacity = k * 0.9;
+      }
     }
     for (const sp of this.spinners) {
       if (sp.el.hitAt !== undefined && sp.el.hitAt !== sp.seen) {

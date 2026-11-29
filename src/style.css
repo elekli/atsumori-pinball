@@ -542,3 +542,42 @@ body {
   text-decoration: underline;
   cursor: pointer;
 }
+
+/* 達成目標的特寫：慢動作期間的說明條（不擋觸控，打把照常） */
+.spot {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--safe-bottom) + 64px);
+  z-index: 3;
+  width: min(calc(100% - 32px), 420px);
+  padding: 10px 16px 12px;
+  color: var(--washi);
+  background: rgba(21, 16, 12, 0.9);
+  border-top: 3px solid var(--kin);
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.55);
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(-50%, 12px);
+  transition: opacity 0.3s, transform 0.3s;
+}
+
+.spot.show {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+.spot-kicker {
+  font: 700 0.72rem var(--serif-ja);
+  letter-spacing: 0.3em;
+  color: var(--kin);
+}
+
+.spot-title {
+  margin-top: 2px;
+  font: 700 1.15rem var(--serif-ja);
+}
+
+.spot-text {
+  margin: 4px 0 0;
+  font: 0.9rem/1.6 var(--serif);
+}

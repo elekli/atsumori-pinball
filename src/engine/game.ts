@@ -17,9 +17,22 @@ export interface GameHooks {
   ending(id: string, score: number): void;
   gameOver(zone: string): void;
   sound?(kind: string): void;
+  /** 達成目標的特寫開始（spot）與結束（null） */
+  spotlight?(spot: Spotlight | null): void;
   /** 進區塊時的導覽（由 UI 決定要不要播：例如只播第一次） */
   tour?(zone: ZoneDef, force?: boolean): Promise<void>;
 }
+
+export interface Spotlight {
+  title: string;
+  text: string;
+  /** 世界座標：鏡頭框住這一點與球 */
+  at: V;
+}
+
+/** 特寫時物理放慢的倍率，與持續的物理時間（實際秒數 = SPOT_TIME / SLOWMO / timeScale） */
+export const SLOWMO = 0.12;
+export const SPOT_TIME = 0.3;
 
 const SCORES: Record<GameEvent['type'], number> = {
   hit: 500,
@@ -43,6 +56,8 @@ export class Game {
   lamps = new Map<string, LampState>(); // key zone:id
   flags: Record<string, unknown> = {};
   rail: Rail3 | null = null;
+  /** 達成目標的特寫（慢動作中） */
+  spot: Spotlight | null = null;
   /** 暫停層數（敘事卡、進區塊流程可重疊） */
   private pauseDepth = 0;
   /** 玩家按的暫停（和敘事暫停分開記，互不解除對方） */
@@ -199,7 +214,7 @@ export class Game {
   // ---------- 主迴圈 ----------
   update(frameDt: number): void {
     if (this.paused || this.ended) return;
-    this.accum += Math.min(frameDt, 0.05) * (this.table.timeScale ?? 1);
+    this.accum += Math.min(frameDt, 0.05) * (this.table.timeScale ?? 1) * (this.spot ? SLOWMO : 1);
     while (this.accum >= DT) {
       this.accum -= DT;
       this.fixedStep();
@@ -284,7 +299,7 @@ export class Game {
       this.captureInSaucer(el);
     }
     this.score += ev.type === 'spin' ? ev.turns * 110 : (SCORES[ev.type] ?? 0);
-    this.hooks.sound?.(ev.type);
+    this.hooks.sound?.((el.spec.kind === 'bumper' && el.spec.sound) || ev.type);
     this.dispatch(zone, ev);
     if (ev.type === 'drop') {
       const bank = this.physics.elements.filter(
@@ -332,6 +347,11 @@ export class Game {
 
   private onDrain(): void {
     if (this.mode !== 'free' && this.mode !== 'plunger') return;
+    // 特寫的慢動作裡落球不算：玩家來不及反應
+    if (this.spot) {
+      this.serve(false);
+      return;
+    }
     if (this.physics.time < this.ballSaveUntil) {
       this.ballSaveUntil = 0;
       this.hooks.toast('球保：再來一次');
@@ -349,6 +369,21 @@ export class Game {
     }
     this.hooks.toast(`失球，剩 ${this.balls} 球`);
     this.serve(true);
+  }
+
+  // ---------- 達成目標的特寫 ----------
+  async spotlight(zone: ZoneDef, spot: { title: string; text: string; focus?: string; sound?: string }): Promise<void> {
+    const el = spot.focus ? this.physics.element(zone.id, spot.focus) : undefined;
+    const at: V = el && 'at' in el.spec ? this.toWorld(zone, el.spec.at) : this.physics.ballPos();
+    const s: Spotlight = { title: spot.title, text: spot.text, at };
+    this.spot = s;
+    this.hooks.sound?.(spot.sound ?? 'goal');
+    this.hooks.spotlight?.(s);
+    await new Promise<void>((resolve) => this.after(SPOT_TIME, resolve));
+    if (this.spot === s) {
+      this.spot = null;
+      this.hooks.spotlight?.(null);
+    }
   }
 
   // ---------- 鐵軌 ----------
@@ -410,6 +445,8 @@ export class Game {
         game.startRail(to);
       },
       eject: (id) => game.eject(zone, id),
+      spotlight: (spot) => game.spotlight(zone, spot),
+      sound: (kind) => game.hooks.sound?.(kind),
       ending: (id) => {
         game.ended = true;
         game.mode = 'gone';

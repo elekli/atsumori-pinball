@@ -3,7 +3,7 @@ import type { ElementSpec } from '../../engine/types';
 
 // 四個區塊的機關配置（區塊座標，單位 cm）。區塊比實體檯面長（A、D 150 cm），
 // 遠處的斜坡、高台靠鏡頭拉遠拉近來看。
-// A 須磨の浦：出球桿、三支倒靶、左側旋轉片；右側斜坡「入海」通往左上高台「沖」（「組討」托盤），右上海浪 pop bumper
+// A 須磨の浦：出球桿、三支倒靶、左側旋轉片；右側斜坡「入海」通往左上高台「沖」（「組討」托盤），右上「管絃」三顆浪柱
 // B 組討：「助」「斬」兩支 standup，連擊三次定案；中央旋轉片
 // C 三途（放過之後）：「逃」「罰」兩靶；窄斜坡「影」上右上高台「闇」，用高台打把打進「隱」
 // D 發心（斬首之後）：最上方「青」「葉」「笛」滾道與拱頂的鐘，點亮後射上左側「山道」進高台「山門」的「寺」
@@ -35,9 +35,13 @@ export function zoneA(): ElementSpec[] {
     { kind: 'saucer', layer: 'oki', sprite: 'kumi', id: 'kumi', at: [-13, 108], r: 2.1, eject: [-35, -45], label: '組討' },
     // 高台左下的回球道，沿左牆落回地面
     { kind: 'ramp', id: 'hiki', path: [[-21, 102], [-21, 96], [-22, 80], [-22.5, 60], [-22.5, 40]], heights: [7, 6.5, 4, 1.5, 0], width: 4, from: 'oki' },
-    { kind: 'bumper', sprite: 'wave', id: 'w1', at: [11, 103], r: 2.6, label: '波' },
-    { kind: 'bumper', sprite: 'wave', id: 'w2', at: [17, 111], r: 2.6, label: '波' },
-    { kind: 'bumper', sprite: 'wave', id: 'w3', at: [11, 118], r: 2.6, label: '波' },
+    // 右上三顆浪柱是「管絃」：笙、篳篥、龍笛各一，敲響時吹出那一管的音；三管都響過就合奏一句
+    { kind: 'bumper', sprite: 'wave', id: 'w1', at: [11, 103], r: 2.6, label: '波', sound: 'sho:440' },
+    { kind: 'bumper', sprite: 'wave', id: 'w2', at: [17, 111], r: 2.6, label: '波', sound: 'hichiriki:494' },
+    { kind: 'bumper', sprite: 'wave', id: 'w3', at: [11, 118], r: 2.6, label: '波', sound: 'ryuteki:659' },
+    { kind: 'lamp', id: 'g1', at: [15.5, 100.5], r: 1.2, label: '笙' },
+    { kind: 'lamp', id: 'g2', at: [12, 110.5], r: 1.2, label: '篳' },
+    { kind: 'lamp', id: 'g3', at: [15.5, 121.5], r: 1.2, label: '笛' },
   ];
 }
 

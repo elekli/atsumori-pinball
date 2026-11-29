@@ -29,6 +29,9 @@ export class Overlay {
   private tourBtn = el('button', 'hud-btn hud-tour', '導覽');
   private pauseBtn = el('button', 'hud-btn hud-pause', '暫停');
   private pausedBadge = el('div', 'paused-badge', '暫停中');
+  private spotEl = el('div', 'spot');
+  private spotTitle = el('div', 'spot-title');
+  private spotText = el('p', 'spot-text');
   /** HUD 的「導覽」按鈕 */
   onTourButton: (() => void) | null = null;
   /** HUD 的「暫停／繼續」按鈕 */
@@ -47,7 +50,9 @@ export class Overlay {
     this.tourBtn.addEventListener('click', () => this.onTourButton?.());
     this.pauseBtn.addEventListener('click', () => this.onPauseButton?.());
     this.tools.append(this.pauseBtn, this.tourBtn);
-    root.append(this.hud, this.toastEl, this.gauge, this.hint, this.tools, this.pausedBadge);
+    this.spotEl.setAttribute('role', 'status');
+    this.spotEl.append(el('div', 'spot-kicker', '達成'), this.spotTitle, this.spotText);
+    root.append(this.hud, this.toastEl, this.gauge, this.hint, this.tools, this.pausedBadge, this.spotEl);
   }
 
   /** 每幀更新 HUD 按鈕：敘事卡／導覽開著時都收起來 */
@@ -60,6 +65,17 @@ export class Overlay {
       this.pauseBtn.setAttribute('aria-pressed', String(opts.paused));
     }
     this.pausedBadge.classList.toggle('show', opts.paused);
+  }
+
+  /** 達成目標的說明條（慢動作特寫期間）；null 收起 */
+  spotlight(spot: { title: string; text: string } | null): void {
+    if (spot) {
+      // 先前的提示（例如連擊「●●○」）已過時
+      this.toastEl.classList.remove('show');
+      this.spotTitle.textContent = spot.title;
+      this.spotText.textContent = spot.text;
+    }
+    this.spotEl.classList.toggle('show', !!spot);
   }
 
   /** 導覽的一步：畫面下方的說明條，不遮住鏡頭拉近的目標 */

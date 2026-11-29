@@ -23,7 +23,7 @@ const zA: ZoneDef = {
   bounds: ZONE_BOUNDS.A,
   areas: [
     { id: 'oki', rect: [-23, 100, -3, 128], layer: 'oki' },
-    { id: 'pops', rect: [4, 96, 21, 124], layer: 'ground' },
+    { id: 'pops', rect: [4, 96, 23, 124], layer: 'ground' },
   ],
   elements: zoneA(),
   serve: { kind: 'plunger', plunger: 'plunger' },
@@ -33,7 +33,7 @@ const zA: ZoneDef = {
       focus: [-11, 49],
       radius: 11,
       title: '返せや',
-      text: '先擊倒左邊「返」「せ」「や」三支倒靶，喊住那名往海裡逃的武者。',
+      text: '先擊倒左邊「返」「せ」「や」三支倒靶，喊住那名往海裡逃的平家大將：追不上船，只能激他回頭應戰。',
       shot: { flipper: 'R', at: 0.85, target: 'd1' },
     },
     {
@@ -49,6 +49,12 @@ const zA: ZoneDef = {
       title: '沖',
       text: '斜坡通往左上的高台「沖」，「組討」托盤就在上面。還沒喊住他，球會被彈開，順著左邊的回球道落下。',
     },
+    {
+      focus: [15, 111],
+      radius: 12,
+      title: '管絃',
+      text: '右上三顆浪柱是笙、篳篥、龍笛。今晨天未亮，一之谷城中傳出過管絃聲；三管都敲響，就能再聽一次。',
+    },
   ],
   art: artA,
   deckArt: { oki: deckOki },
@@ -56,6 +62,7 @@ const zA: ZoneDef = {
     api.flags.called = false;
     for (const id of ['d1', 'd2', 'd3', 'l1', 'l2', 'l3']) api.lamp(id, 'blink');
     api.lamp('kumi', 'off');
+    for (const id of Object.values(KANGEN)) api.lamp(id, 'off');
     api.resetBank('call');
     api.toast('擊倒「返」「せ」「や」三靶，喊住那名武者');
   },
@@ -64,10 +71,15 @@ const zA: ZoneDef = {
       api.lamp(ev.id, 'off');
       api.lamp(`l${ev.id.slice(1)}`, 'on');
     }
+    if (ev.type === 'bumper' && ev.id in KANGEN) kangen(api, ev.id);
     if (ev.type === 'bank' && ev.bank === 'call') {
       api.flags.called = true;
       api.lamp('kumi', 'blink');
-      api.toast('他勒馬回頭了——射上「入海」斜坡');
+      void api.spotlight({
+        title: '喊住了他',
+        text: '「返」「せ」「や」三靶全倒：熊谷那聲「竟讓敵人看見你的背影！」傳到浪間，武者勒馬回頭。接著射上右邊的「入海」。',
+        focus: 'd2',
+      });
     }
     if (ev.type === 'saucer' && ev.id === 'kumi') {
       if (!api.flags.called) {
@@ -76,12 +88,36 @@ const zA: ZoneDef = {
       }
       api.lamp('kumi', 'on');
       void (async () => {
+        await api.spotlight({ title: '追上了', text: '球停進高台上的「組討」：熊谷策馬入海，追上了回頭的武者。', focus: 'kumi' });
         await api.narrate(CARDS.grapple);
         await api.transfer('B');
       })();
     }
   },
 };
+
+/** A 右上的管絃：浪柱 → 燈 */
+const KANGEN: Record<string, string> = { w1: 'g1', w2: 'g2', w3: 'g3' };
+
+function kangen(api: ZoneApi, bumper: string) {
+  api.lamp(KANGEN[bumper], 'on');
+  const lamps = Object.values(KANGEN);
+  if (!lamps.every((id) => api.lampState(id) === 'on')) return;
+  for (const id of lamps) api.lamp(id, 'off');
+  api.score(10000);
+  if (api.flags.kangenHeard) {
+    api.sound('kangen');
+    api.toast('管絃　+10,000');
+    return;
+  }
+  api.flags.kangenHeard = true;
+  void api.spotlight({
+    title: '拂曉的管絃',
+    text: '笙、篳篥、龍笛三管齊鳴。今晨天未亮時，一之谷城中傳出的就是這樣的管絃；熊谷在城外聽見，只當是平家公達在作樂。',
+    focus: 'w2',
+    sound: 'kangen',
+  });
+}
 
 function streakLamps(api: ZoneApi, s: Streak) {
   for (const side of ['spare', 'slay']) {
@@ -135,6 +171,11 @@ const zB: ZoneDef = {
     api.flags.decided = ev.id;
     api.score(25000);
     void (async () => {
+      await api.spotlight(
+        ev.id === 'slay'
+          ? { title: '斬・三連', text: '連續三次打中「斬」：同袍已近，熊谷舉起了刀。', focus: 'slay' }
+          : { title: '助・三連', text: '連續三次打中「助」：熊谷的刀，終究沒有落下。', focus: 'spare' },
+      );
       await api.capture();
       if (ev.id === 'slay') {
         await api.narrate(CARDS.slay);
@@ -153,6 +194,12 @@ function tallyLamps(api: ZoneApi) {
     for (let i = 1; i <= TALLY_GOAL; i++) api.lamp(`${side}${i}`, n >= i ? 'on' : 'off');
   }
 }
+
+const PICK_SPOT = {
+  flee: { title: '逃', text: '「逃」打中三次：熊谷不打算向任何人交代。' },
+  punish: { title: '罰', text: '「罰」打中三次：熊谷決定向梶原說出實情。' },
+  hide: { title: '隱', text: '球走過窄斜坡「影」、擦過高台上的石頭，沉進「隱」：這個謊，只有最難走的路藏得住。' },
+};
 
 const zC: ZoneDef = {
   id: 'C',
@@ -219,6 +266,7 @@ const zC: ZoneDef = {
     api.flags.resolved = pick;
     api.score(pick === 'hide' ? 100000 : 30000);
     void (async () => {
+      await api.spotlight({ ...PICK_SPOT[pick], focus: pick });
       await api.capture();
       api.ending(pick);
     })();
@@ -280,7 +328,10 @@ const zD: ZoneDef = {
       api.lamp(ev.id, 'on');
       if (LANES.every((id) => api.lampState(id) === 'on') && api.lampState('tera') === 'off') {
         api.lamp('tera', 'blink');
-        api.toast('青葉の笛——射上「山道」，輕輕送進「寺」');
+        void api.spotlight({
+          title: '青葉の笛',
+          text: '「青」「葉」「笛」三燈全亮：笛聲引路，山門後的「寺」亮了。射上左邊的「山道」，輕輕送進「寺」。',
+        });
       }
     }
     if (ev.type === 'saucer' && ev.id === 'tera') {
@@ -290,7 +341,10 @@ const zD: ZoneDef = {
       }
       api.lamp('tera', 'on');
       api.score(50000);
-      api.ending('rensho');
+      void (async () => {
+        await api.spotlight({ title: '入寺', text: '球登上「山道」、越過山門，輕輕落進「寺」：熊谷決定放下弓矢。', focus: 'tera' });
+        api.ending('rensho');
+      })();
     }
   },
 };

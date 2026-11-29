@@ -50,6 +50,7 @@ async function boot() {
     narrate: (card) => overlay.card(card),
     toast: (t) => overlay.toast(t),
     sound: (k) => sfx.play(k),
+    spotlight: (s) => overlay.spotlight(s),
     ending: (id, score) => {
       const e = table.endings.find((x) => x.id === id)!;
       void overlay.card(e.card, `得分 ${score.toLocaleString('en-US')}`).then(() => location.reload());
