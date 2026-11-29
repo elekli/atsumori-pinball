@@ -3,7 +3,7 @@
 手機直式、觸控操作的網頁 pinball 敘事遊戲。three.js 繪圖、Rapier 2D 物理、Vite + TypeScript。
 
 ## 指令
-- `pnpm dev`：開發伺服器（`--host`，可從 tailnet 連入）
+- `pnpm dev`：開發伺服器（只綁 127.0.0.1；手機測試用 `tailscale serve` 轉出）
 - `pnpm test`：物理可達性與遊戲流程測試（Node，無瀏覽器）
 - `pnpm build`：型別檢查 + 打包
 - `pnpm portraits [id ...]`：用 OpenRouter `openai/gpt-image-2.5-sunburst` 生浮世繪立繪到 `public/portraits/*.webp`（只補缺的；給 id 則重生）
