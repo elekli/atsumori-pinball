@@ -16,7 +16,7 @@ function mk() {
   return { g, log };
 }
 const flush = () => new Promise((r) => setTimeout(r, 0));
-async function run(g: Game, s: number) { for (let i = 0; i < s * 60; i++) { g.update(1 / 60); if (i % 10 === 0) await flush(); } }
+async function run(g: Game, s: number) { for (let i = 0; i < s * 60; i++) { g.update(1 / 60 / (g.table.timeScale ?? 1)); if (i % 10 === 0) await flush(); } }
 
 describe('streak', () => {
   it('counts only consecutive hits on the same target', () => {

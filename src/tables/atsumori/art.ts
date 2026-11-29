@@ -238,8 +238,8 @@ export function artD(g: G) {
   g.lineTo(-26, 68);
   g.fill();
   g.fillStyle = '#a8322a';
-  g.fillRect(-18, 62, 1.2, 6);
-  g.fillRect(16.8, 62, 1.2, 6);
+  g.fillRect(-22, 62, 1.2, 6);
+  g.fillRect(20.8, 62, 1.2, 6);
   // 梅枝
   g.strokeStyle = '#3a2a22';
   g.lineWidth = 0.6;

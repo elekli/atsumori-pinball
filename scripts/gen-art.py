@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
-"""Generate ukiyo-e portraits via OpenRouter (openai/gpt-image-2.5-sunburst).
+"""Generate ukiyo-e portraits and playfield sprites via OpenRouter (openai/gpt-image-2.5-sunburst).
 
 Build-time only. The key never reaches the browser bundle.
 Key: OPENROUTER_TOKEN from ~/.claude/.env.local (or env).
 
-Usage: python3 -I scripts/gen-portraits.py [id ...]   (default: all missing)
+Usage: python3 -I scripts/gen-art.py [id ...]   (default: all missing)
 """
 import base64, json, os, re, subprocess, sys, urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "public" / "portraits"
+SPRITE_OUT = ROOT / "public" / "sprites"
 MODEL = "openai/gpt-image-2.5-sunburst"
 
 STYLE = (
@@ -68,6 +69,28 @@ PORTRAITS = {
 }
 
 
+SPRITE_STYLE = (
+    "Single circular medallion emblem (maru-mon) in Edo-period ukiyo-e woodblock style, used as the cap of a "
+    "pinball bumper / playfield insert. The motif fills a perfect circle centred in a square frame, bold sumi-ink "
+    "outlines, flat saturated colours, a thin gold rim around the circle. Plain flat dark background outside the circle. "
+    "Seen straight from above, no perspective, no shadow. Iconic and readable at small size. "
+    "Absolutely no text, no letters, no kanji, no signatures, no seals, no watermark."
+)
+
+SPRITES = {
+    "wave": "A curling indigo great wave with white foam claws, on a pale washi ground.",
+    "surf": "Two clashing vermilion-and-indigo breakers meeting in a burst of white spray, on ochre ground.",
+    "moon": "A pale crescent moon partly veiled by banded grey clouds, on deep indigo night ground.",
+    "bell": "A bronze Buddhist temple bell (bonsho) hanging from a beam, green patina, on vermilion ground.",
+    "kumi": "Two crossed samurai tachi swords over stylized waves, gold hilts, on vermilion ground.",
+    "sink": "A samurai kabuto helmet sinking into dark indigo waves at dusk, only its top visible, on deep red ground.",
+    "tera": "A small Buddhist temple gate with curved tiled roof among pine branches, light snow, on pale grey ground.",
+    "ao": "Three young blue-green bamboo stalks with leaves, on pale ochre ground.",
+    "ha": "A single fresh green summer leaf with clear veins, on pale cream ground.",
+    "fue": "A slender bamboo transverse flute with a red silk tassel lying diagonally, on deep indigo ground.",
+}
+
+
 def load_key() -> str:
     k = os.environ.get("OPENROUTER_TOKEN")
     if k:
@@ -81,11 +104,13 @@ def load_key() -> str:
 
 
 def generate(pid: str, key: str) -> None:
+    sprite = pid in SPRITES
+    out = SPRITE_OUT if sprite else OUT
     body = {
         "model": MODEL,
-        "prompt": f"{PORTRAITS[pid]}\n\nStyle: {STYLE}",
+        "prompt": f"{SPRITES[pid]}\n\nStyle: {SPRITE_STYLE}" if sprite else f"{PORTRAITS[pid]}\n\nStyle: {STYLE}",
         "n": 1,
-        "aspect_ratio": "2:3",
+        "aspect_ratio": "1:1" if sprite else "2:3",
     }
     req = urllib.request.Request(
         "https://openrouter.ai/api/v1/images",
@@ -98,10 +123,11 @@ def generate(pid: str, key: str) -> None:
     except urllib.error.HTTPError as e:
         print(f"[{pid}] HTTP {e.code}: {e.read()[:400]!r}", file=sys.stderr)
         raise SystemExit(1)
-    png = OUT / f"{pid}.png"
+    png = out / f"{pid}.png"
     png.write_bytes(base64.b64decode(data["data"][0]["b64_json"]))
-    webp = OUT / f"{pid}.webp"
-    subprocess.run(["cwebp", "-quiet", "-q", "82", "-resize", "768", "0", str(png), "-o", str(webp)], check=True)
+    webp = out / f"{pid}.webp"
+    size = "256" if sprite else "768"
+    subprocess.run(["cwebp", "-quiet", "-q", "86", "-resize", size, "0", str(png), "-o", str(webp)], check=True)
     png.unlink()
     cost = data.get("usage", {}).get("cost")
     print(f"[{pid}] ok -> {webp.name} cost={cost}")
@@ -109,7 +135,13 @@ def generate(pid: str, key: str) -> None:
 
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
-    ids = sys.argv[1:] or [p for p in PORTRAITS if not (OUT / f"{p}.webp").exists()]
+    SPRITE_OUT.mkdir(parents=True, exist_ok=True)
+    ids = sys.argv[1:] or [p for p in PORTRAITS if not (OUT / f"{p}.webp").exists()] + [
+        p for p in SPRITES if not (SPRITE_OUT / f"{p}.webp").exists()
+    ]
+    unknown = [i for i in ids if i not in PORTRAITS and i not in SPRITES]
+    if unknown:
+        sys.exit(f"unknown id: {unknown}")
     key = load_key()
     for pid in ids:
         generate(pid, key)

@@ -44,8 +44,10 @@ export interface ElementRT {
   hitAt?: number;
   /** 彈弓反彈面（世界座標） */
   face?: { a: V; b: V; n: V };
-  /** standup/drop 的法向量（世界） */
+  /** standup/drop/spinner 的法向量（世界） */
   normal?: V;
+  /** spinner 最近一次被穿過時的速度（cm/s，繪圖用） */
+  spinSpeed?: number;
 }
 
 export interface PhysicsHit {
@@ -156,6 +158,20 @@ export class Physics {
         const [x, y] = W(origin, spec.at);
         this.fixed(
           RAPIER.ColliderDesc.ball(spec.r).setTranslation(x, y).setSensor(true).setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS),
+          el,
+        );
+        break;
+      }
+      case 'spinner': {
+        const [x, y] = W(origin, spec.at);
+        const f = deg(spec.facing);
+        el.normal = [Math.cos(f), Math.sin(f)];
+        this.fixed(
+          RAPIER.ColliderDesc.cuboid(0.3, spec.w / 2)
+            .setTranslation(x, y)
+            .setRotation(f)
+            .setSensor(true)
+            .setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS),
           el,
         );
         break;
@@ -345,6 +361,15 @@ export class Physics {
       case 'rollover':
         el.hitAt = this.time;
         return { el, ev: { type: 'rollover', id } };
+      case 'spinner': {
+        const v = this.ball.linvel();
+        const n = el.normal!;
+        const through = Math.abs(v.x * n[0] + v.y * n[1]);
+        el.hitAt = this.time;
+        el.spinSpeed = through;
+        const turns = Math.min(12, Math.round(through / 22));
+        return turns > 0 ? { el, ev: { type: 'spin', id, turns } } : null;
+      }
       case 'saucer':
         return { el, ev: { type: 'saucer', id } };
       case 'drain':

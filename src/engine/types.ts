@@ -22,11 +22,13 @@ export type ElementSpec =
       r1?: number;
     }
   | { kind: 'sling'; id: string; tri: [V, V, V]; /** 會反彈的那條邊：tri[face[0]]→tri[face[1]] */ face: [number, number] }
-  | { kind: 'bumper'; id: string; at: V; r: number; label?: string }
+  | { kind: 'bumper'; id: string; at: V; r: number; label?: string; /** public/sprites/ 下的圖，取代文字 */ sprite?: string }
   | { kind: 'target'; id: string; at: V; /** 打擊面朝向（度） */ facing: number; w: number; label?: string }
   | { kind: 'drop'; id: string; bank: string; at: V; facing: number; w: number; label?: string }
-  | { kind: 'rollover'; id: string; at: V; r: number; label?: string }
-  | { kind: 'saucer'; id: string; at: V; r: number; eject: V; label?: string }
+  | { kind: 'rollover'; id: string; at: V; r: number; label?: string; sprite?: string }
+  /** 旋轉片（spinner）：球穿過時依速度轉幾圈，每圈計分 */
+  | { kind: 'spinner'; id: string; at: V; /** 球穿過的方向（度） */ facing: number; w: number }
+  | { kind: 'saucer'; id: string; at: V; r: number; eject: V; label?: string; sprite?: string }
   | { kind: 'lamp'; id: string; at: V; r: number; label?: string; color?: string }
   | { kind: 'drain'; id: string; rect: [number, number, number, number] }
   | {
@@ -54,6 +56,7 @@ export type GameEvent =
   | { type: 'bumper'; id: string }
   | { type: 'sling'; id: string }
   | { type: 'rollover'; id: string }
+  | { type: 'spin'; id: string; turns: number }
   | { type: 'saucer'; id: string }
   | { type: 'flip'; side: 'left' | 'right' };
 
@@ -124,4 +127,6 @@ export interface TableDef {
   endings: EndingDef[];
   intro: NarrationCard;
   balls: number;
+  /** 物理時間相對真實時間的倍率（<1 = 慢動作）。軌跡不變，只有速度變慢。預設 1 */
+  timeScale?: number;
 }

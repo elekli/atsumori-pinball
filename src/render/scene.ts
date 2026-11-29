@@ -51,6 +51,49 @@ function labelTexture(label: string, bg: string, fg: string, size = 128, ring?: 
   return t;
 }
 
+/** 機關 sprite（public/sprites/*.webp）：先畫文字當底，圖載入後裁成圓形蓋上去 */
+function spriteTexture(sprite: string | undefined, label: string, bg: string, fg: string, ring: string): THREE.CanvasTexture {
+  const t = labelTexture(label, bg, fg, 256, ring);
+  if (!sprite) return t;
+  const img = spriteImage(sprite);
+  const paint = () => {
+    const c = t.image as HTMLCanvasElement;
+    const g = c.getContext('2d')!;
+    const s = c.width;
+    g.clearRect(0, 0, s, s);
+    g.save();
+    g.beginPath();
+    g.arc(s / 2, s / 2, s / 2 - 2, 0, Math.PI * 2);
+    g.clip();
+    // 生成圖的圓形大致貼齊外框，略放大以切掉外圍底色
+    const k = 1.06;
+    g.drawImage(img, (s - s * k) / 2, (s - s * k) / 2, s * k, s * k);
+    g.restore();
+    g.strokeStyle = ring;
+    g.lineWidth = s * 0.045;
+    g.beginPath();
+    g.arc(s / 2, s / 2, s / 2 - s * 0.03, 0, Math.PI * 2);
+    g.stroke();
+    t.needsUpdate = true;
+  };
+  // 載入失敗就保留文字版
+  if (img.complete && img.naturalWidth) paint();
+  else img.addEventListener('load', paint, { once: true });
+  return t;
+}
+
+const spriteImages = new Map<string, HTMLImageElement>();
+function spriteImage(id: string): HTMLImageElement {
+  let img = spriteImages.get(id);
+  if (!img) {
+    img = new Image();
+    img.decoding = 'async';
+    img.src = `${import.meta.env.BASE_URL}sprites/${id}.webp`;
+    spriteImages.set(id, img);
+  }
+  return img;
+}
+
 export class TableView {
   renderer: THREE.WebGLRenderer;
   scene = new THREE.Scene();
@@ -64,6 +107,7 @@ export class TableView {
   plungerRestY = 0;
   lamps: LampVis[] = [];
   flashes: FlashVis[] = [];
+  spinners: { el: ElementRT; flap: THREE.Object3D; vel: number; seen: number }[] = [];
   overview: Rect;
   zoneRects = new Map<string, Rect>();
   elByKey = new Map<string, ElementRT>();
@@ -273,8 +317,17 @@ export class TableView {
           base.position.set(x, y, 0.3);
           const body = new THREE.Mesh(new THREE.CylinderGeometry(s.r * 0.95, s.r, 2.0, 28).rotateX(Math.PI / 2), rubber);
           body.position.set(x, y, 1.4);
-          const tex = labelTexture(s.label ?? '', '#b3342a', '#f6ecd6', 128, '#d4a548');
-          const capMat = new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: new THREE.Color('#ffffff'), emissiveIntensity: 0.15, roughness: 0.4 });
+          const tex = spriteTexture(s.sprite, s.label ?? '', '#b3342a', '#f6ecd6', '#d4a548');
+          const capMat = new THREE.MeshStandardMaterial({
+            map: tex,
+            emissiveMap: tex,
+            emissive: new THREE.Color('#ffffff'),
+            emissiveIntensity: 0.15,
+            roughness: s.sprite ? 0.85 : 0.4,
+            // 有圖的蓋子少反射環境光，否則顏色被洗白
+            envMapIntensity: s.sprite ? 0.15 : 1,
+            color: s.sprite ? '#c9c0b4' : '#ffffff',
+          });
           const cap = new THREE.Mesh(new THREE.CircleGeometry(s.r * 1.05, 32), capMat);
           cap.position.set(x, y, 2.45);
           this.scene.add(base, body, cap);
@@ -310,8 +363,19 @@ export class TableView {
         case 'lamp': {
           const [x, y] = P(s.at);
           const color = s.kind === 'lamp' && s.color ? s.color : '#d9a13a';
-          const tex = labelTexture(s.label ?? '', color, '#2a1610', 128, '#f6ecd6');
-          const mat = new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: new THREE.Color('#ffd27a'), emissiveIntensity: 0, roughness: 0.25, transparent: true });
+          const sprite = s.kind === 'rollover' ? s.sprite : undefined;
+          const tex = spriteTexture(sprite, s.label ?? '', color, '#2a1610', '#f6ecd6');
+          const mat = new THREE.MeshStandardMaterial({
+            map: tex,
+            emissiveMap: tex,
+            emissive: new THREE.Color('#ffd27a'),
+            emissiveIntensity: 0,
+            roughness: 0.25,
+            transparent: true,
+            // 有圖的燈片未點亮時壓暗，點亮靠 emissive
+            color: sprite ? '#6d6458' : '#ffffff',
+            envMapIntensity: sprite ? 0.15 : 1,
+          });
           const m = new THREE.Mesh(new THREE.CircleGeometry(s.r * (s.kind === 'rollover' ? 2.2 : 1.35), 32), mat);
           m.position.set(x, y, 0.03);
           this.scene.add(m);
@@ -334,8 +398,16 @@ export class TableView {
           const d = Math.hypot(s.eject[0], s.eject[1]);
           const lx = x - (s.eject[0] / d) * (s.r + 2.6);
           const ly = y - (s.eject[1] / d) * (s.r + 2.6);
-          const tex = labelTexture(s.label ?? '', '#b3342a', '#f6ecd6', 128, '#d4a548');
-          const mat = new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: new THREE.Color('#ffd0a0'), emissiveIntensity: 0, roughness: 0.3 });
+          const tex = spriteTexture(s.sprite, s.label ?? '', '#b3342a', '#f6ecd6', '#d4a548');
+          const mat = new THREE.MeshStandardMaterial({
+            map: tex,
+            emissiveMap: tex,
+            emissive: new THREE.Color('#ffd0a0'),
+            emissiveIntensity: 0,
+            roughness: 0.3,
+            color: s.sprite ? '#6d6458' : '#ffffff',
+            envMapIntensity: s.sprite ? 0.15 : 1,
+          });
           const lamp = new THREE.Mesh(new THREE.CircleGeometry(2.2, 32), mat);
           lamp.position.set(lx, ly, 0.04);
           this.scene.add(lamp);
@@ -360,6 +432,46 @@ export class TableView {
           gm.rotation.z = Math.atan2(gb[1] - ga[1], gb[0] - ga[0]);
           gm.position.set((ga[0] + gb[0]) / 2, (ga[1] + gb[1]) / 2, 1.8);
           this.scene.add(gm);
+          break;
+        }
+        case 'spinner': {
+          const [x, y] = P(s.at);
+          const f = (s.facing * Math.PI) / 180;
+          // 支架：兩根柱 + 頂上橫桿；旋轉片吊在橫桿下，繞橫桿轉
+          const along: V = [-Math.sin(f), Math.cos(f)];
+          for (const k of [-1, 1]) {
+            const post = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 3.2, 10).rotateX(Math.PI / 2), gold);
+            post.position.set(x + along[0] * k * (s.w / 2 + 0.3), y + along[1] * k * (s.w / 2 + 0.3), 1.6);
+            this.scene.add(post);
+          }
+          const axle = new THREE.Group();
+          axle.position.set(x, y, 3);
+          axle.rotation.z = f + Math.PI / 2;
+          const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, s.w + 0.6, 8).rotateZ(Math.PI / 2), gold);
+          axle.add(bar);
+          const flap = new THREE.Group();
+          const plate = new THREE.Mesh(new THREE.BoxGeometry(s.w, 0.14, 2.2), new THREE.MeshStandardMaterial({ color: '#e9dcc0', roughness: 0.35, metalness: 0.3 }));
+          plate.position.z = -1.15;
+          const stripe = new THREE.Mesh(new THREE.BoxGeometry(s.w * 0.92, 0.16, 0.5), vermilion);
+          stripe.position.z = -1.15;
+          flap.add(plate, stripe);
+          axle.add(flap);
+          this.scene.add(axle);
+          // 檯面上的箭頭：標出旋轉片要從哪個方向穿過
+          const arrow = new THREE.Shape([
+            new THREE.Vector2(0, 1.4),
+            new THREE.Vector2(-1.3, -0.4),
+            new THREE.Vector2(-0.5, -0.4),
+            new THREE.Vector2(-0.5, -1.4),
+            new THREE.Vector2(0.5, -1.4),
+            new THREE.Vector2(0.5, -0.4),
+            new THREE.Vector2(1.3, -0.4),
+          ]);
+          const am = new THREE.Mesh(new THREE.ShapeGeometry(arrow), new THREE.MeshStandardMaterial({ color: '#d4a548', roughness: 0.4, metalness: 0.6 }));
+          am.rotation.z = f - Math.PI / 2;
+          am.position.set(x - Math.cos(f) * 3.2, y - Math.sin(f) * 3.2, 0.03);
+          this.scene.add(am);
+          this.spinners.push({ el, flap, vel: 0, seen: -1 });
           break;
         }
         default:
@@ -472,9 +584,23 @@ export class TableView {
       const flash = el?.hitAt !== undefined && now - el.hitAt < 0.15 ? 1.5 : 0;
       l.mat.emissiveIntensity = Math.max(l.base, this.lampIntensity(st, t), flash);
     }
+    for (const sp of this.spinners) {
+      if (sp.el.hitAt !== undefined && sp.el.hitAt !== sp.seen) {
+        sp.seen = sp.el.hitAt;
+        sp.vel = (sp.el.spinSpeed ?? 0) * 0.45;
+      }
+      sp.flap.rotation.x += sp.vel * dt;
+      sp.vel *= Math.exp(-dt * 0.9);
+      if (sp.vel < 0.6) {
+        // 停下時回到垂下的角度
+        const r = sp.flap.rotation.x % (Math.PI * 2);
+        sp.flap.rotation.x = r + (Math.round(r / (Math.PI * 2)) * Math.PI * 2 - r) * Math.min(1, dt * 4);
+        sp.vel = 0;
+      }
+    }
     for (const f of this.flashes) {
       const since = f.el.hitAt !== undefined ? now - f.el.hitAt : 99;
-      f.mat.emissiveIntensity = since < 0.12 ? 1.4 : f.el.spec.kind === 'bumper' ? 0.15 : 0;
+      f.mat.emissiveIntensity = since < 0.12 ? 1.1 : f.el.spec.kind === 'bumper' && !f.el.spec.sprite ? 0.15 : 0;
     }
 
     this.rig.update(this.targetRect(), dt);

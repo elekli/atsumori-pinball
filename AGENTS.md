@@ -6,7 +6,7 @@
 - `pnpm dev`：開發伺服器（只綁 127.0.0.1；手機測試用 `tailscale serve` 轉出）
 - `pnpm test`：物理可達性與遊戲流程測試（Node，無瀏覽器）
 - `pnpm build`：型別檢查 + 打包
-- `pnpm portraits [id ...]`：用 OpenRouter `openai/gpt-image-2.5-sunburst` 生浮世繪立繪到 `public/portraits/*.webp`（只補缺的；給 id 則重生）
+- `pnpm art [id ...]`：用 OpenRouter `openai/gpt-image-2.5-sunburst` 生浮世繪立繪（`public/portraits/`）與機關 sprite（`public/sprites/`）（只補缺的；給 id 則重生）
 
 ## 架構
 - `src/engine/`：與版面無關的引擎。`types.ts` 定義版面（TableDef）→ 區塊（ZoneDef）→ 機關（ElementSpec）；`frame.ts` 是標準區塊外框；`physics.ts` 單一 Rapier 世界；`game.ts` 流程（出球、托盤、鐵軌、球保、失球、敘事暫停）。

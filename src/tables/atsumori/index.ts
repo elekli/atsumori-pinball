@@ -196,6 +196,8 @@ export const atsumoriTable: TableDef = {
   zones: [zA, zB, zC, zD],
   start: 'A',
   balls: 3,
+  // 手機實測球太快、難瞄：整體放慢到 0.8 倍（軌跡與可達性測試不受影響）
+  timeScale: 0.8,
   intro: CARDS.intro,
   rails: [
     { from: 'A', to: 'B', via: [[6, 82, 12], [31, 92, 16], [31, 150, 16], [0, 186, 14]] },

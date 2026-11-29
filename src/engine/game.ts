@@ -26,6 +26,7 @@ const SCORES: Record<GameEvent['type'], number> = {
   bumper: 100,
   sling: 10,
   rollover: 1000,
+  spin: 0, // 依圈數另計
   saucer: 3000,
   flip: 0,
 };
@@ -169,7 +170,7 @@ export class Game {
   // ---------- 主迴圈 ----------
   update(frameDt: number): void {
     if (this.paused || this.ended) return;
-    this.accum += Math.min(frameDt, 0.05);
+    this.accum += Math.min(frameDt, 0.05) * (this.table.timeScale ?? 1);
     while (this.accum >= DT) {
       this.accum -= DT;
       this.fixedStep();
@@ -253,7 +254,7 @@ export class Game {
       if (this.heldSaucer) return;
       this.captureInSaucer(el);
     }
-    this.score += SCORES[ev.type] ?? 0;
+    this.score += ev.type === 'spin' ? ev.turns * 110 : (SCORES[ev.type] ?? 0);
     this.hooks.sound?.(ev.type);
     this.dispatch(zone, ev);
     if (ev.type === 'drop') {

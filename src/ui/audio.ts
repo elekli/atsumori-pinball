@@ -15,10 +15,10 @@ export class Sfx {
     void this.ctx.resume();
   }
 
-  private chime(freq: number, gain: number, decay: number): void {
+  private chime(freq: number, gain: number, decay: number, delay = 0): void {
     const c = this.ctx;
     if (!c) return;
-    const t = c.currentTime;
+    const t = c.currentTime + delay;
     for (const [mult, g] of [
       [1, 1],
       [2.76, 0.35],
@@ -65,6 +65,9 @@ export class Sfx {
       case 'sling':
       case 'rollover':
         this.chime(1568, 0.12, 0.6); // 10 分音棒
+        break;
+      case 'spin':
+        for (let i = 0; i < 5; i++) this.chime(1568, 0.06, 0.25, i * 0.055); // 排在 audio clock 上
         break;
       case 'bumper':
         this.chime(1046, 0.16, 0.8); // 100 分音棒

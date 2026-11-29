@@ -29,6 +29,8 @@ body {
   -webkit-touch-callout: none;
   -webkit-tap-highlight-color: transparent;
   font-family: var(--serif);
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
 
 #app {
@@ -194,12 +196,24 @@ body {
   z-index: 10;
   display: flex;
   flex-direction: column;
-  justify-content: center;
+  /* 不用 justify-content:center：內容比畫面高時，頂端（立繪）會被切到捲不回來 */
+  justify-content: flex-start;
   align-items: center;
+  gap: 14px;
   padding: calc(var(--safe-top) + 16px) 16px calc(var(--safe-bottom) + 16px);
   background: rgba(10, 7, 5, 0);
   transition: background 0.35s;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+
+.card > :first-child {
+  margin-top: auto;
+}
+
+.card > :last-child {
+  margin-bottom: auto;
 }
 
 .card.open {
@@ -214,9 +228,10 @@ body {
 .portrait {
   position: relative;
   margin: 0;
-  width: min(100%, 440px);
-  flex: 0 1 auto;
-  max-height: 58vh;
+  /* 高度上限換算成寬度，比例固定 2:3，小螢幕也不會變形或撐出畫面 */
+  width: min(100%, 440px, 58vh * 2 / 3);
+  width: min(100%, 440px, 58dvh * 2 / 3);
+  flex: none;
   aspect-ratio: 2 / 3;
   border: 3px solid var(--ink);
   outline: 1px solid var(--kin);
@@ -275,7 +290,6 @@ body {
   width: min(100%, 440px);
   display: flex;
   gap: 14px;
-  margin-top: 14px;
   padding: 18px 18px 16px;
   color: var(--ink);
   background:
@@ -286,10 +300,6 @@ body {
   opacity: 0;
   transform: translateY(16px);
   transition: opacity 0.45s 0.25s, transform 0.45s 0.25s;
-}
-
-.card:not(.has-portrait) .paper {
-  margin-top: 0;
 }
 
 .card.open .paper {
@@ -322,6 +332,29 @@ body {
   margin: 0 0 8px;
   font-size: 0.95rem;
   line-height: 1.75;
+  overflow-wrap: anywhere;
+}
+
+/* 窄畫面（小手機或放大字級）：題簽改橫排放在內文上方，內文不再被擠成一兩字一行 */
+@media (max-width: 359px) {
+  .paper {
+    flex-direction: column;
+    gap: 10px;
+    padding: 14px 14px 12px;
+  }
+  .quote-v {
+    order: 0;
+    writing-mode: horizontal-tb;
+    max-height: none;
+    padding: 0 0 10px;
+    border-left: 0;
+    border-bottom: 1px solid rgba(179, 52, 42, 0.4);
+    font-size: 0.95rem;
+  }
+  .portrait {
+    width: min(100%, 52vh * 2 / 3);
+    width: min(100%, 52dvh * 2 / 3);
+  }
 }
 
 .card-extra {
@@ -357,16 +390,20 @@ body {
 @media (min-width: 900px) and (min-aspect-ratio: 1/1) {
   .card.has-portrait {
     flex-direction: row;
+    justify-content: center;
+    align-items: center;
     gap: 24px;
   }
+  .card.has-portrait > * {
+    margin-block: 0;
+  }
   .card.has-portrait .paper {
-    margin-top: 0;
     max-width: 400px;
   }
   .portrait {
-    max-height: 86vh;
     width: auto;
     height: 86vh;
+    height: 86dvh;
   }
 }
 
