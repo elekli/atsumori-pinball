@@ -136,7 +136,10 @@ async function boot() {
     ArrowDown: 'plunger',
     Enter: 'plunger',
   };
+  // 在輸入框（排行榜的名字欄）裡打字不能被當成快捷鍵
+  const typing = (e: KeyboardEvent) => e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
   window.addEventListener('keydown', (e) => {
+    if (typing(e)) return;
     if ((e.code === 'KeyP' || e.code === 'Escape') && !e.repeat) {
       e.preventDefault();
       togglePause();
@@ -150,6 +153,7 @@ async function boot() {
     sync();
   });
   window.addEventListener('keyup', (e) => {
+    if (typing(e)) return;
     const k = keyMap[e.code];
     if (!k) return;
     keys[k] = false;
