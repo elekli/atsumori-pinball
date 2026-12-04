@@ -167,6 +167,9 @@ function spriteImage(id: string): HTMLImageElement {
   return img;
 }
 
+/** 球在高台底下時，高台的不透明度 */
+const DECK_FADE = 0.3;
+
 export class TableView {
   renderer: THREE.WebGLRenderer;
   scene = new THREE.Scene();
@@ -184,6 +187,8 @@ export class TableView {
   overview: Rect;
   zoneRects = new Map<string, Rect>();
   elByKey = new Map<string, ElementRT>();
+  /** 高台：地面上的球跑到底下時淡出，不遮住球（opacity 1 → DECK_FADE） */
+  decks: { z: number; box: Rect; mats: THREE.Material[]; k: number }[] = [];
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -717,14 +722,14 @@ export class TableView {
     // ShapeGeometry 的 UV 就是頂點座標，換算到貼圖範圍
     tex.repeat.set(1 / (x1 - x0), 1 / (y1 - y0));
     tex.offset.set(-(x0 + o[0]) / (x1 - x0), -(y0 + o[1]) / (y1 - y0));
-    const top = new THREE.Mesh(new THREE.ShapeGeometry(shape), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.5, color: PLAYFIELD_TINT }));
+    const topMat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.5, color: PLAYFIELD_TINT, transparent: true });
+    const top = new THREE.Mesh(new THREE.ShapeGeometry(shape), topMat);
     top.position.z = spec.z;
     this.scene.add(top);
-    const skirt = new THREE.Mesh(
-      new THREE.ExtrudeGeometry(shape, { depth: spec.z - 0.02, bevelEnabled: false }),
-      new THREE.MeshStandardMaterial({ color: '#1a1210', roughness: 0.35, metalness: 0.15 }),
-    );
+    const skirtMat = new THREE.MeshStandardMaterial({ color: '#1a1210', roughness: 0.35, metalness: 0.15, transparent: true });
+    const skirt = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, { depth: spec.z - 0.02, bevelEnabled: false }), skirtMat);
     this.scene.add(skirt);
+    this.decks.push({ z: spec.z, box: [o[0] + x0, o[1] + y0, o[0] + x1, o[1] + y1], mats: [topMat, skirtMat], k: 0 });
     const edge = new THREE.LineLoop(
       new THREE.BufferGeometry().setFromPoints(world.map((v) => new THREE.Vector3(v.x, v.y, spec.z + 0.03))),
       new THREE.LineBasicMaterial({ color: '#d4a548' }),
@@ -937,6 +942,18 @@ export class TableView {
       // 鐵軌上的球：沿曲線
       const [x, y, z] = sampleRail(g.rail.points, g.rail.t);
       this.ball.position.set(x, y, z);
+    }
+
+    // 高台底下有球（地面或比高台低的斜坡上）就淡出高台，像 Space Cadet 一樣立體結構不遮球
+    for (const d of this.decks) {
+      const m = BALL_R + 0.5;
+      const under = this.ball.visible && bz < d.z && bx > d.box[0] - m && bx < d.box[2] + m && by > d.box[1] - m && by < d.box[3] + m;
+      d.k += ((under ? 1 : 0) - d.k) * Math.min(1, dt * 10);
+      const opacity = 1 - (1 - DECK_FADE) * d.k;
+      for (const mat of d.mats) {
+        mat.opacity = opacity;
+        mat.depthWrite = d.k < 0.05;
+      }
     }
 
     for (const [f, m] of this.flipperMeshes) m.rotation.z = f.angle;

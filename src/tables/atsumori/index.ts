@@ -293,8 +293,8 @@ const zD: ZoneDef = {
       focus: [0, 128],
       radius: 13,
       title: '青葉の笛',
-      text: '最上方「青」「葉」「笛」三條滾道全部點亮；拱頂的鐘會把繞上去的球擋進滾道。每按一次打把，亮燈就左右輪轉一格：把暗的那條轉到球會落下的地方。',
-      shot: { flipper: 'L', at: 0.85, target: 'fue' },
+      text: '最上方「青」「葉」「笛」三條滾道全部點亮；沿外側繞上拱頂的球會落進滾道。每按一次打把，亮燈就左右輪轉一格：把暗的那條轉到球會落下的地方。',
+      shot: { flipper: 'L', at: 0.35, target: 'fue' },
     },
     {
       focus: [-8, 75],
@@ -307,8 +307,8 @@ const zD: ZoneDef = {
       focus: [22, 50],
       radius: 10,
       title: '下山道',
-      text: '「寺」還沒亮，球會沿右邊的下山道落到右上打把；從這裡能把球直接送回最上方的滾道。',
-      shot: { flipper: 'UR', at: 0.5, target: 'ao' },
+      text: '「寺」還沒亮，球會沿右邊的下山道落到右上打把；從這裡能把球送回左上那組鐘，在鐘之間彈開。',
+      shot: { flipper: 'UR', at: 0.85, target: 'k2' },
     },
   ],
   async onEnter(api) {

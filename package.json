@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@dimforge/rapier2d-compat": "^0.21.0",
+    "@netlify/blobs": "^11.1.12",
     "three": "^0.187.0"
   },
   "devDependencies": {

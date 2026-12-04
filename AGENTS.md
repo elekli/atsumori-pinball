@@ -6,6 +6,7 @@
 - `pnpm dev`：開發伺服器（只綁 127.0.0.1；手機測試用 `tailscale serve` 轉出）
 - `pnpm test`：物理可達性與遊戲流程測試（Node，無瀏覽器）
 - `pnpm build`：型別檢查 + 打包
+- `netlify dev --target-port <vite port> --command "pnpm vite --port <vite port>"`：連同排行榜 Function 與本機 Blobs 一起跑（`pnpm dev` 沒有 `/api/scores`，排行榜會顯示無法連線）
 - `pnpm art [id ...]`：用 OpenRouter `openai/gpt-image-2.5-sunburst` 生浮世繪立繪（`public/portraits/`）與機關 sprite（`public/sprites/`）（只補缺的；給 id 則重生）
 
 ## 架構
@@ -13,6 +14,8 @@
 - `src/render/`：three.js 場景與鏡頭（預設框打把區、球速快就拉遠、進特色小區域 `areas` 拉近、鐵軌上看全版面）。
 - 層：斜坡（ramp）與高台（deck）各自是一層，球只和同層機關碰撞；機關用 `layer` 指定所在層。
 - `src/tour/`：首次進入區塊的導覽。`plan.ts` 在獨立物理世界模擬「打把某一段」的擊球，`player.ts` 播放（鏡頭拉近、畫軌跡、說明條）。
+- 物理的球有「滾動速度」（`Physics.roll`）：碰撞只改平移速度，檯面摩擦（`ROLL_FRICTION`）再把兩者拉回純滾動。正面撞牆的球會被自己的轉動煞住；調 `ROLL_FRICTION`、打把速度或重力都要重跑可達性與導覽測試。
+- `src/leaderboard/` + `netlify/functions/scores.mts`：跨玩家排行榜（Netlify Functions + Blobs）。規則與檢查在 `shared.ts`，伺服器邏輯在 `server.ts`（可注入 store，測試用記憶體版）。分數由前端回報，只擋明顯的假分數與洗版。
 - `src/tables/<版面>/`：一個版面一個資料夾：`geometry.ts` 機關座標、`index.ts` 區塊規則、`story.ts` 文字、`art.ts` 檯面底圖。
 - 單位公分，y 朝檯面上方；區塊座標以區塊底部中心為原點。
 

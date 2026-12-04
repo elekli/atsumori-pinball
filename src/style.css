@@ -47,16 +47,204 @@ body {
   touch-action: none;
 }
 
-#loading {
+/* ---------- 標題畫面 ---------- */
+.title {
   position: absolute;
   inset: 0;
-  display: grid;
-  place-items: center;
-  font: 800 2rem var(--serif-ja);
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  padding: calc(var(--safe-top) + 24px) 16px calc(var(--safe-bottom) + 24px);
+  background:
+    radial-gradient(ellipse at 50% 38%, rgba(212, 165, 72, 0.14), transparent 60%),
+    var(--sumi);
+  transition: opacity 0.45s ease;
+}
+.title.gone {
+  opacity: 0;
+  pointer-events: none;
+}
+.title-mark {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.title-ja {
+  margin: 0;
+  font: 800 clamp(2.6rem, 12vw, 3.6rem) var(--serif-ja);
   writing-mode: vertical-rl;
-  letter-spacing: 0.4em;
+  letter-spacing: 0.32em;
   color: var(--kin);
-  background: var(--sumi);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, 0.5);
+}
+/* 「Pinball」：毛筆草書，斜斜壓在直書標題下緣，像落款 */
+.title-en {
+  margin-top: -0.35em;
+  font: 400 clamp(3rem, 15vw, 4.4rem) / 1 'Kaushan Script', cursive;
+  color: #f3e6c8;
+  transform: rotate(-7deg);
+  text-shadow: 0 3px 10px rgba(0, 0, 0, 0.55);
+}
+.title-sub {
+  margin: 4px 0 0;
+  font: 600 0.95rem var(--serif-ja);
+  letter-spacing: 0.3em;
+  color: rgba(239, 227, 200, 0.7);
+}
+.title-actions {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+.title-actions .card-btn {
+  margin: 0;
+}
+.title-board {
+  min-height: 44px;
+  padding: 8px 18px;
+  font: 700 1rem var(--serif-ja);
+  letter-spacing: 0.2em;
+  color: var(--washi);
+  background: transparent;
+  border: 1px solid rgba(239, 227, 200, 0.45);
+  border-radius: 2px;
+  cursor: pointer;
+}
+.title-loading {
+  display: none;
+  margin: 0;
+  font-size: 0.9rem;
+  color: rgba(239, 227, 200, 0.6);
+}
+.title.loading .title-actions {
+  display: none;
+}
+.title.loading .title-loading {
+  display: block;
+}
+
+/* ---------- 排行榜 ---------- */
+.board {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+  padding: calc(var(--safe-top) + 16px) 16px calc(var(--safe-bottom) + 16px);
+  background: rgba(10, 7, 5, 0.6);
+  opacity: 0;
+  transition: opacity 0.3s ease;
+}
+.board.open {
+  opacity: 1;
+}
+.board-paper {
+  width: min(100%, 420px);
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  padding: 18px 18px 16px;
+  color: var(--ink);
+  background: var(--washi);
+  border: 2px solid var(--ink);
+  outline: 1px solid var(--washi-deep);
+  outline-offset: -6px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+}
+.board-paper .card-title {
+  margin: 0 0 8px;
+}
+.board-body {
+  overflow-y: auto;
+  min-height: 0;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.board-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-variant-numeric: tabular-nums;
+}
+.board-list li {
+  display: grid;
+  grid-template-columns: 2em minmax(0, 1fr) auto auto;
+  gap: 8px;
+  align-items: baseline;
+  padding: 6px 4px;
+  border-bottom: 1px solid rgba(42, 26, 18, 0.15);
+}
+.board-list li.me {
+  background: rgba(179, 52, 42, 0.14);
+  font-weight: 700;
+}
+.board-rank {
+  text-align: right;
+  color: var(--shu);
+  font-weight: 700;
+}
+.board-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.board-ending {
+  font-size: 0.8rem;
+  color: rgba(42, 26, 18, 0.65);
+}
+.board-score {
+  text-align: right;
+  min-width: 5.5em;
+}
+.board-note {
+  margin: 0 0 10px;
+  font-weight: 700;
+}
+.board-empty {
+  margin: 12px 0;
+  color: rgba(42, 26, 18, 0.7);
+}
+.board-label {
+  display: grid;
+  gap: 6px;
+  font-weight: 700;
+}
+.board-input {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 10px;
+  font: 400 16px var(--serif);
+  color: var(--ink);
+  background: #fffaf0;
+  border: 1px solid var(--ink);
+  border-radius: 2px;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.board-error {
+  min-height: 1.2em;
+  margin: 6px 0 0;
+  font-size: 0.85rem;
+  color: var(--shu);
+}
+.board-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+}
+.board-actions .card-btn {
+  margin: 0;
+}
+.board-actions .tour-skip {
+  color: var(--ink);
 }
 
 /* ---------- HUD ---------- */

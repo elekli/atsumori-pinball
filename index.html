@@ -13,11 +13,23 @@
       href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@400;700&family=Shippori+Mincho+B1:wght@600;800&display=swap"
       rel="stylesheet"
     />
+    <link href="https://fonts.googleapis.com/css2?family=Kaushan+Script&text=Pinball&display=block" rel="stylesheet" />
   </head>
   <body>
     <div id="app">
       <canvas id="view"></canvas>
-      <div id="loading">敦盛最期</div>
+      <div id="title" class="title loading">
+        <div class="title-mark">
+          <h1 class="title-ja">敦盛最期</h1>
+          <div class="title-en" lang="en">Pinball</div>
+        </div>
+        <p class="title-sub">平家物語 卷第九</p>
+        <div class="title-actions">
+          <button type="button" class="card-btn title-start">開始</button>
+          <button type="button" class="title-board">排行榜</button>
+        </div>
+        <p class="title-loading" aria-live="polite">載入中…</p>
+      </div>
     </div>
     <script type="module" src="/src/main.ts"></script>
   </body>

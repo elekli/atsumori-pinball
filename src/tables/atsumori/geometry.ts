@@ -4,6 +4,7 @@ import type { ElementSpec } from '../../engine/types';
 // 四個區塊的機關配置（區塊座標，單位 cm）。區塊比實體檯面長（A、D 150 cm），
 // 遠處的斜坡、高台靠鏡頭拉遠拉近來看。
 // A 須磨の浦：出球桿、三支倒靶、左側旋轉片；右側斜坡「入海」通往左上高台「沖」（「組討」托盤），右上「管絃」三顆浪柱
+// 每區的 bumper 三顆一組放在遠端（A「管絃」右上、B「浪」拱下、C「月」左上、D「鐘」左上），中段留空。
 // B 組討：「助」「斬」兩支 standup，連擊三次定案；中央旋轉片
 // C 三途（放過之後）：「逃」「罰」兩靶；窄斜坡「影」上右上高台「闇」，用高台打把打進「隱」
 // D 發心（斬首之後）：最上方「青」「葉」「笛」滾道與拱頂的鐘，點亮後射上左側「山道」進高台「山門」的「寺」
@@ -71,12 +72,11 @@ export function zoneC(): ElementSpec[] {
     { kind: 'wall', id: 'ulGuide', points: [[-25, 46], [-23.3, 41.2]] },
     { kind: 'target', id: 'flee', at: [-15, 61], facing: -48, w: 6, label: '逃' },
     { kind: 'target', id: 'punish', at: [16, 54], facing: 215, w: 5, label: '罰' },
-    { kind: 'bumper', sprite: 'moon', id: 'c1', at: [-4, 84], r: 2.5, label: '月' },
-    { kind: 'bumper', sprite: 'moon', id: 'c2', at: [3, 89], r: 2.5, label: '月' },
-    { kind: 'bumper', sprite: 'moon', id: 'c3', at: [-2.5, 94], r: 2.5, label: '月' },
-    // 上半部：打上去的球原本貼著兩側牆繞過圓拱又落回原處。拱頂與左上各一顆，把球打散到上半中央
-    { kind: 'bumper', sprite: 'moon', id: 'c4', at: [-3, 135.5], r: 2.5, label: '月' },
-    { kind: 'bumper', sprite: 'moon', id: 'c5', at: [-20.5, 112], r: 2.5, label: '月' },
+    // 「月」三顆一組放在遠端左上（Space Cadet 式）：中段留空給球跑，打上遠端的球先在三角裡亂彈、
+    // 被 bumper 吃掉方向與速度，不會直接沿拱頂原速落回打把
+    { kind: 'bumper', sprite: 'moon', id: 'c1', at: [-15, 117], r: 2.5, label: '月' },
+    { kind: 'bumper', sprite: 'moon', id: 'c2', at: [-7, 117], r: 2.5, label: '月' },
+    { kind: 'bumper', sprite: 'moon', id: 'c3', at: [-11, 124], r: 2.5, label: '月' },
     // 窄斜坡「影」：左中入口，往左上爬、繞過月下的 bumper，橫越到右上的高台「闇」
     { kind: 'ramp', id: 'kage', path: [[-9, 62], [-14.5, 86], [-15, 98], [-10, 107], [0, 111], [4.5, 111]], heights: [0, 5, 7, 7.5, 7.5, 7.5], width: 3.4, to: 'yami' },
     { kind: 'deck', id: 'yami', outline: [[1, 99], [22, 99], [22, 127], [1, 127]], z: 7, color: '#3b2f4a' },
@@ -117,10 +117,10 @@ export function zoneD(): ElementSpec[] {
     { kind: 'rollover', sprite: 'ha', id: 'ha', at: [0, 128], r: 1, label: '葉' },
     { kind: 'rollover', sprite: 'fue', id: 'fue', at: [6, 128], r: 1, label: '笛' },
     { kind: 'spinner', id: 'spinD', at: [17, 57], facing: 95, w: 3.6 },
-    // 鐘：拱頂一顆把繞拱的球擋進下方的三條滾道，左上兩顆接住落下的球（原本在打把上方，球上不去）
-    { kind: 'bumper', sprite: 'bell', id: 'k1', at: [0, 145], r: 2.4, label: '鐘' },
-    { kind: 'bumper', sprite: 'bell', id: 'k2', at: [-19, 111], r: 2.4, label: '鐘' },
-    { kind: 'bumper', sprite: 'bell', id: 'k3', at: [-13, 117], r: 2.4, label: '鐘' },
+    // 鐘：三顆一組放在遠端左上，打上去的球在這裡散開，而不是沿拱頂原速落回
+    { kind: 'bumper', sprite: 'bell', id: 'k1', at: [-18, 108], r: 2.4, label: '鐘' },
+    { kind: 'bumper', sprite: 'bell', id: 'k2', at: [-10, 110], r: 2.4, label: '鐘' },
+    { kind: 'bumper', sprite: 'bell', id: 'k3', at: [-14, 117], r: 2.4, label: '鐘' },
     // 斜坡「山道」：左中入口，爬上右上的高台「山門」；「寺」在高台斜坡上，球輕輕落下才會滾進去
     { kind: 'ramp', id: 'yamamichi', path: [[-8, 62], [-8, 88], [-5, 98], [0, 103], [9, 104]], heights: [0, 5, 7.5, 8, 8], width: 4.4, to: 'sanmon' },
     { kind: 'deck', id: 'sanmon', outline: [[6, 92], [22, 92], [22, 114], [6, 114]], z: 8, color: '#5a3a2a' },

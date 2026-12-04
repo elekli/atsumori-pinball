@@ -6,6 +6,29 @@ import { atsumoriTable } from './tables/atsumori';
 import { Sfx } from './ui/audio';
 import { Overlay, preloadPortraits } from './ui/overlay';
 import { playTour } from './tour/player';
+import { recordScore, showBoard } from './ui/leaderboard';
+
+/** 標題畫面：載入完成後出現「開始」「排行榜」；按「開始」後 resolve（同時解鎖音效） */
+function titleScreen(root: HTMLElement, sfx: Sfx): Promise<void> {
+  const title = document.getElementById('title')!;
+  title.classList.remove('loading');
+  const start = title.querySelector<HTMLButtonElement>('.title-start')!;
+  const board = title.querySelector<HTMLButtonElement>('.title-board')!;
+  board.addEventListener('click', () => void showBoard(root));
+  setTimeout(() => start.focus({ preventScroll: true }), 100);
+  return new Promise((resolve) => {
+    start.addEventListener(
+      'click',
+      () => {
+        sfx.unlock();
+        title.classList.add('gone');
+        setTimeout(() => title.remove(), 500);
+        resolve();
+      },
+      { once: true },
+    );
+  });
+}
 
 async function boot() {
   const root = document.getElementById('app')!;
@@ -19,6 +42,7 @@ async function boot() {
       Promise.all([
         document.fonts.load('700 32px "Shippori Mincho B1"', '敦盛熊谷返せや助斬'),
         document.fonts.load('400 16px "Noto Serif TC"', '敦盛熊谷'),
+        document.fonts.load('400 48px "Kaushan Script"', 'Pinball'),
       ]),
       new Promise((r) => setTimeout(r, 2500)),
     ]),
@@ -53,7 +77,10 @@ async function boot() {
     spotlight: (s) => overlay.spotlight(s),
     ending: (id, score) => {
       const e = table.endings.find((x) => x.id === id)!;
-      void overlay.card(e.card, `得分 ${score.toLocaleString('en-US')}`).then(() => location.reload());
+      void overlay
+        .card(e.card, `得分 ${score.toLocaleString('en-US')}`)
+        .then(() => recordScore(root, score, id))
+        .then(() => location.reload());
     },
     gameOver: () => {
       void overlay
@@ -72,7 +99,6 @@ async function boot() {
     keys.left = keys.right = keys.plunger = false;
   };
   overlay.onPauseButton = togglePause;
-  document.getElementById('loading')?.remove();
 
   // ---- 輸入：左右半邊 = 左右打把；球在出球道時，任何觸碰 = 拉發射桿 ----
   const pointers = new Map<number, 'left' | 'right' | 'plunger'>();
@@ -157,8 +183,13 @@ async function boot() {
   overlay.showHint(true);
   // ?zone=B|C|D 直接跳到某區塊（驗收用）
   const jump = new URLSearchParams(location.search).get('zone');
-  if (jump && game.zones.has(jump)) await game.enterZone(jump);
-  else await game.start();
+  if (jump && game.zones.has(jump)) {
+    document.getElementById('title')?.remove();
+    await game.enterZone(jump);
+  } else {
+    await titleScreen(root, sfx);
+    await game.start();
+  }
 }
 
 void boot();

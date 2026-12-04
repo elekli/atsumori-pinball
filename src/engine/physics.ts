@@ -6,10 +6,16 @@ import type { ElementSpec, GameEvent, V } from './types';
 // 區塊之間靠鐵軌（rail）以腳本動畫移動球）。
 
 export const DT = 1 / 240;
-export const GRAVITY = 165; // cm/s²，約為真實 6.5° 傾角的 1.5 倍，手機上手感較俐落
+/** cm/s²，約為真實 6.5° 傾角的 1.5 倍。球在滾動時只有 5/7 用在平移（見 applyRolling），等效約 118 */
+export const GRAVITY = 165;
 export const MAX_SPEED = 620;
 /** 斜坡上「坡度 1」對應的沿坡減速度（cm/s²）：坡度 0.2 的斜坡約減速 120 */
 export const SLOPE_G = 600;
+/**
+ * 球與檯面的滑動摩擦減速度（cm/s²，約 μ≈0.075 × 檯面法向重力，再乘上與 GRAVITY 相同的 1.5 倍）。
+ * 2D 剛體模擬只有平移，沒有「球在檯面上滾」的那個轉動；見 Physics.roll。
+ */
+export const ROLL_FRICTION = 110;
 
 export type Rapier = typeof RAPIER;
 
@@ -202,6 +208,13 @@ export class Physics {
   ballLayer: LayerRT | null = null;
   private prevVel: V = [0, 0];
   private prevPos: V = [0, 0];
+  /**
+   * 球「滾動」對應的速度（球心若純滾不滑時的速度，= ω × r）。
+   * 撞牆、打把、bumper 只改變平移速度，不改變這個轉動；兩者不一致就是在打滑，
+   * 檯面摩擦會把它們拉到同一個滾動速度。正面撞牆的球因此帶著往前的轉動彈回，
+   * 很快就被自己的轉動煞住，不會原速彈回來（實體機台的「死球」手感）。
+   */
+  roll: V = [0, 0];
 
   constructor() {
     this.world = new RAPIER.World({ x: 0, y: -GRAVITY });
@@ -489,6 +502,7 @@ export class Physics {
   step(): PhysicsHit[] {
     this.updateFlippers(DT);
     this.applySlope();
+    this.applyRolling();
     const v0 = this.ball.linvel();
     this.prevVel = [v0.x, v0.y];
     this.prevPos = this.ballPos();
@@ -510,7 +524,35 @@ export class Physics {
     const v = this.ball.linvel();
     const s = Math.hypot(v.x, v.y);
     if (s > MAX_SPEED) this.ball.setLinvel({ x: (v.x / s) * MAX_SPEED, y: (v.y / s) * MAX_SPEED }, true);
+    const rs = Math.hypot(this.roll[0], this.roll[1]);
+    if (rs > MAX_SPEED) this.roll = [(this.roll[0] / rs) * MAX_SPEED, (this.roll[1] / rs) * MAX_SPEED];
     return hits;
+  }
+
+  /**
+   * 滾動與打滑：平移速度 v 與滾動速度 u 不同時，摩擦力 μmg 沿 v−u 的反方向作用。
+   * 實心球 I = 2/5·mr²，所以同一個摩擦力讓 v 減 a·dt、讓 u 增 5/2·a·dt，
+   * 兩者差距每步縮小 7/2·a·dt；追上時一起變成 (5v + 2u)/7 的純滾動。
+   * 純滾動時重力只有 5/7 用在平移（其餘轉成轉動），等效重力 ≈ 118 cm/s²。
+   */
+  private applyRolling(): void {
+    if (!this.ball.isDynamic()) return;
+    const v = this.ball.linvel();
+    const sx = v.x - this.roll[0];
+    const sy = v.y - this.roll[1];
+    const slip = Math.hypot(sx, sy);
+    const a = ROLL_FRICTION * DT;
+    if (slip <= a * 3.5) {
+      const rx = (5 * v.x + 2 * this.roll[0]) / 7;
+      const ry = (5 * v.y + 2 * this.roll[1]) / 7;
+      this.roll = [rx, ry];
+      this.ball.setLinvel({ x: rx, y: ry }, true);
+      return;
+    }
+    const nx = sx / slip;
+    const ny = sy / slip;
+    this.ball.setLinvel({ x: v.x - nx * a, y: v.y - ny * a }, true);
+    this.roll = [this.roll[0] + nx * a * 2.5, this.roll[1] + ny * a * 2.5];
   }
 
   /** 斜坡上的沿坡重力 */
@@ -657,6 +699,7 @@ export class Physics {
   hold(at?: V): void {
     this.ball.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true);
     this.ball.setLinvel({ x: 0, y: 0 }, true);
+    this.roll = [0, 0];
     if (at) this.ball.setTranslation({ x: at[0], y: at[1] }, true);
   }
 
@@ -672,6 +715,8 @@ export class Physics {
     this.prevPos = at;
     this.ball.setLinvel({ x: vel[0], y: vel[1] }, true);
     this.ball.setAngvel(0, true);
+    // 出球、托盤彈出都當作已在滾動（這些速度是直接調出來的，不再額外打滑損失）
+    this.roll = [vel[0], vel[1]];
   }
 
   isHeld(): boolean {
