@@ -162,8 +162,8 @@ export class Game {
     this.zoneStartScore = this.score;
     for (const e of this.physics.elements) {
       if (e.zone !== id) continue;
-      if (e.spec.kind === 'hole') this.physics.setOpen(e, !e.spec.closed);
-      if (e.spec.kind === 'wind') this.physics.setOpen(e, !e.spec.closed);
+      // 洞、漩渦、氣流回到起始的開關狀態（上一次進區塊可能被規則打開過）
+      if (e.spec.kind === 'hole' || e.spec.kind === 'wind') this.physics.setOpen(e, !e.spec.closed);
     }
     this.serve(true);
     this.pauseDepth++;
