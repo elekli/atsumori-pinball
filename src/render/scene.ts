@@ -84,6 +84,38 @@ interface FlashVis {
   mat: THREE.MeshStandardMaterial;
 }
 
+/** 漩渦的水面：幾條螺旋臂（透明底） */
+function spiralTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const g = c.getContext('2d')!;
+  const grad = g.createRadialGradient(128, 128, 6, 128, 128, 128);
+  grad.addColorStop(0, 'rgba(4,10,18,1)');
+  grad.addColorStop(0.35, 'rgba(20,48,70,0.85)');
+  grad.addColorStop(1, 'rgba(40,90,120,0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 256, 256);
+  g.lineCap = 'round';
+  for (let arm = 0; arm < 5; arm++) {
+    g.beginPath();
+    for (let i = 0; i <= 60; i++) {
+      const u = i / 60;
+      const a = arm * ((Math.PI * 2) / 5) + u * Math.PI * 2.2;
+      const r = 10 + u * 112;
+      const x = 128 + Math.cos(a) * r;
+      const y = 128 + Math.sin(a) * r;
+      if (i === 0) g.moveTo(x, y);
+      else g.lineTo(x, y);
+    }
+    g.strokeStyle = 'rgba(190,225,240,0.55)';
+    g.lineWidth = 5;
+    g.stroke();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
 function labelTexture(label: string, bg: string, fg: string, size = 128, ring?: string): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = c.height = size;
@@ -170,6 +202,49 @@ function spriteImage(id: string): HTMLImageElement {
 /** 球在高台底下時，高台的不透明度 */
 const DECK_FADE = 0.3;
 
+/** `?grid`：在檯面畫公分格線與機關 id，方便指著某一點討論盤面 */
+const GRID = typeof location !== 'undefined' && new URLSearchParams(location.search).has('grid');
+
+function drawGrid(g: CanvasRenderingContext2D, [x0, y0, x1, y1]: [number, number, number, number]): void {
+  g.save();
+  for (let x = Math.ceil(x0 / 5) * 5; x <= x1; x += 5) {
+    g.strokeStyle = x === 0 ? 'rgba(125,255,176,0.9)' : x % 10 === 0 ? 'rgba(125,255,176,0.5)' : 'rgba(125,255,176,0.22)';
+    g.lineWidth = x % 10 === 0 ? 0.12 : 0.06;
+    g.beginPath();
+    g.moveTo(x, y0);
+    g.lineTo(x, y1);
+    g.stroke();
+  }
+  for (let y = Math.ceil(y0 / 5) * 5; y <= y1; y += 5) {
+    g.strokeStyle = y % 10 === 0 ? 'rgba(125,255,176,0.5)' : 'rgba(125,255,176,0.22)';
+    g.lineWidth = y % 10 === 0 ? 0.12 : 0.06;
+    g.beginPath();
+    g.moveTo(x0, y);
+    g.lineTo(x1, y);
+    g.stroke();
+  }
+  // 刻度數字（canvas 的 y 是翻過來的，文字要再翻回來）
+  g.fillStyle = 'rgba(125,255,176,0.95)';
+  g.font = '1.6px ui-monospace, monospace';
+  for (let y = Math.ceil(y0 / 10) * 10; y <= y1; y += 10) {
+    for (const x of [x0 + 0.4, x1 - 3.6]) {
+      g.save();
+      g.translate(x, y + 0.3);
+      g.scale(1, -1);
+      g.fillText(String(y), 0, 0);
+      g.restore();
+    }
+  }
+  for (let x = Math.ceil(x0 / 10) * 10; x <= x1; x += 10) {
+    g.save();
+    g.translate(x + 0.3, y0 + 0.6);
+    g.scale(1, -1);
+    g.fillText(String(x), 0, 0);
+    g.restore();
+  }
+  g.restore();
+}
+
 export class TableView {
   renderer: THREE.WebGLRenderer;
   scene = new THREE.Scene();
@@ -187,6 +262,10 @@ export class TableView {
   overview: Rect;
   zoneRects = new Map<string, Rect>();
   elByKey = new Map<string, ElementRT>();
+  /** 洞：蓋子（關上時出現）、漩渦水面 */
+  holes: { el: ElementRT; lid: THREE.Object3D; swirl?: THREE.Mesh; swirlMat?: THREE.MeshBasicMaterial; k: number }[] = [];
+  /** 氣流：在範圍裡飄的白色風紋 */
+  winds: { el: ElementRT; origin: V; streaks: THREE.Mesh[]; mat: THREE.MeshBasicMaterial; k: number }[] = [];
   /** 高台：地面上的球跑到底下時淡出，不遮住球（opacity 1 → DECK_FADE） */
   decks: { z: number; box: Rect; mats: THREE.Material[]; k: number }[] = [];
 
@@ -320,6 +399,7 @@ export class TableView {
     const g = c.getContext('2d')!;
     g.setTransform(ppc, 0, 0, -ppc, -bx0 * ppc, by1 * ppc);
     z.art?.(g);
+    if (GRID) drawGrid(g, z.bounds);
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
@@ -498,6 +578,71 @@ export class TableView {
           this.addLamp(root, el.key, mat, lx, ly, 2.2);
           break;
         }
+        case 'hole': {
+          const [x, y] = P(s.at);
+          const hole = new THREE.Mesh(new THREE.CircleGeometry(s.r, 32), new THREE.MeshBasicMaterial({ color: '#050302' }));
+          hole.position.set(x, y, 0.03);
+          const ring = new THREE.Mesh(new THREE.TorusGeometry(s.r, 0.2, 8, 32), gold);
+          ring.position.set(x, y, 0.12);
+          root.add(hole, ring);
+          // 蓋子：關上時球滾過去不會掉
+          const lid = new THREE.Mesh(
+            new THREE.CylinderGeometry(s.r + 0.1, s.r + 0.1, 0.3, 32).rotateX(Math.PI / 2),
+            new THREE.MeshStandardMaterial({ color: '#21140c', roughness: 0.35, metalness: 0, envMapIntensity: 0.25 }),
+          );
+          lid.position.set(x, y, 0.2);
+          root.add(lid);
+          const vis: (typeof this.holes)[number] = { el, lid, k: 0 };
+          let labelOff = s.r + 2.6;
+          if (s.vortex) {
+            const swirlMat = new THREE.MeshBasicMaterial({ map: spiralTexture(), transparent: true, depthWrite: false, opacity: 0.3 });
+            const swirl = new THREE.Mesh(new THREE.CircleGeometry(s.vortex.r, 48), swirlMat);
+            swirl.position.set(x, y, 0.02);
+            root.add(swirl);
+            vis.swirl = swirl;
+            vis.swirlMat = swirlMat;
+            labelOff = s.vortex.r + 1.6;
+          }
+          this.holes.push(vis);
+          const tex = spriteTexture(undefined, s.label ?? '', '#1d4a66', '#f6ecd6', '#d4a548');
+          const mat = new THREE.MeshStandardMaterial({
+            map: tex,
+            emissiveMap: tex,
+            emissive: new THREE.Color('#bfe6ff'),
+            emissiveIntensity: 0,
+            roughness: 0.3,
+            envMapIntensity: 0.15,
+          });
+          const lamp = new THREE.Mesh(new THREE.CircleGeometry(1.8, 32), mat);
+          lamp.position.set(x, y - labelOff, 0.04);
+          root.add(lamp);
+          this.addLamp(root, el.key, mat, x, y - labelOff, 1.8);
+          // 地下通道的出口：一圈金環，讓人知道球會從哪裡冒出來
+          if (!s.flight) {
+            const ex = this.layerRoot(z.id, s.exit.layer, this.game.physics.layerOf(z.id, s.exit.layer).z);
+            const [qx, qy] = P(s.exit.at);
+            const mouth = new THREE.Mesh(new THREE.CircleGeometry(1.5, 24), new THREE.MeshBasicMaterial({ color: '#0b0705' }));
+            mouth.position.set(qx, qy, 0.03);
+            const lip = new THREE.Mesh(new THREE.TorusGeometry(1.5, 0.18, 8, 24), gold);
+            lip.position.set(qx, qy, 0.1);
+            ex.add(mouth, lip);
+          }
+          break;
+        }
+        case 'wind': {
+          const mat = new THREE.MeshBasicMaterial({ color: '#f4f8ff', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
+          const streaks: THREE.Mesh[] = [];
+          const [x0, y0, x1, y1] = s.rect;
+          for (let i = 0; i < 36; i++) {
+            const m = new THREE.Mesh(new THREE.PlaneGeometry(2.6 + Math.random() * 2.4, 0.16), mat);
+            m.position.set(o[0] + x0 + Math.random() * (x1 - x0), o[1] + y0 + Math.random() * (y1 - y0), 2.5 + Math.random() * 2);
+            m.userData.seed = Math.random() * 100;
+            root.add(m);
+            streaks.push(m);
+          }
+          this.winds.push({ el, origin: o, streaks, mat, k: 0 });
+          break;
+        }
         case 'plunger': {
           const [l0, l1] = s.lane;
           const [x, y] = P([(l0 + l1) / 2, s.restY]);
@@ -568,6 +713,7 @@ export class TableView {
           break;
       }
     }
+    if (GRID) this.gridLabels(z);
     if (wallGeos.length) this.scene.add(new THREE.Mesh(mergeGeometries(wallGeos), lacquer));
     if (goldGeos.length) this.scene.add(new THREE.Mesh(mergeGeometries(goldGeos), gold));
 
@@ -603,6 +749,41 @@ export class TableView {
       grp.add(pin);
       this.scene.add(grp);
       this.flipperMeshes.set(f, grp);
+    }
+  }
+
+  /** ?grid：每個機關的 id 浮在它上方（不被高台、斜坡遮住） */
+  private gridLabels(z: ZoneDef): void {
+    for (const el of this.game.physics.elements.filter((e) => e.zone === z.id)) {
+      const s = el.spec;
+      if (!('id' in s) || !s.id) continue;
+      const at: V | undefined =
+        'at' in s ? s.at : s.kind === 'flipper' ? s.pivot : s.kind === 'ramp' ? s.path[0] : s.kind === 'deck' ? s.outline[0] : s.kind === 'wind' ? [s.rect[0], s.rect[3]] : undefined;
+      if (!at) continue;
+      const c = document.createElement('canvas');
+      const r1 = (n: number) => Math.round(n * 10) / 10;
+      const text = `${s.id} (${r1(at[0])},${r1(at[1])})`;
+      c.width = 32 * text.length;
+      c.height = 64;
+      const g = c.getContext('2d')!;
+      g.font = '600 44px ui-monospace, monospace';
+      const w = Math.ceil(g.measureText(text).width) + 16;
+      c.width = w;
+      g.font = '600 44px ui-monospace, monospace';
+      g.fillStyle = 'rgba(0,0,0,0.72)';
+      g.fillRect(0, 0, w, 64);
+      g.fillStyle = '#7dffb0';
+      g.textBaseline = 'middle';
+      g.fillText(text, 8, 33);
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
+      const h = 1.6;
+      sp.scale.set((h * w) / 64, h, 1);
+      const lz = this.game.physics.layerOf(z.id, s.layer).z;
+      sp.position.set(z.origin[0] + at[0], z.origin[1] + at[1] + 1.6, lz + 6);
+      sp.renderOrder = 10;
+      this.scene.add(sp);
     }
   }
 
@@ -933,11 +1114,12 @@ export class TableView {
     const [bx, by, bz] = g.ball3();
     this.ball.position.set(bx, by, bz);
     this.ball.visible = g.mode !== 'gone';
-    // 影子落在球所在那一層的檯面上
-    const floorZ = Math.max(0, bz - BALL_R);
-    this.ballShadow.position.set(bx + 0.5 + floorZ * 0.12, by - 0.6 - floorZ * 0.18, floorZ + 0.05);
-    this.ballShadow.visible = this.ball.visible;
-    this.ballShadow.scale.setScalar(g.mode === 'rail' ? 1 + (bz - BALL_R) * 0.08 : 1);
+    // 影子落在球底下那一層的檯面上；球在洞裡（檯面以下）就沒有影子
+    const floorZ = g.mode === 'rail' ? 0 : Math.max(0, g.ballFloor());
+    const lift = Math.max(0, bz - BALL_R - floorZ);
+    this.ballShadow.position.set(bx + 0.5 + (floorZ + lift) * 0.12, by - 0.6 - (floorZ + lift) * 0.18, floorZ + 0.05);
+    this.ballShadow.visible = this.ball.visible && bz > 0;
+    this.ballShadow.scale.setScalar(1 + lift * 0.08);
     if (g.mode === 'rail' && g.rail) {
       // 鐵軌上的球：沿曲線
       const [x, y, z] = sampleRail(g.rail.points, g.rail.t);
@@ -956,6 +1138,39 @@ export class TableView {
       }
     }
 
+    for (const h of this.holes) {
+      const open = !!h.el.open;
+      h.lid.visible = !open;
+      h.k += ((open ? 1 : 0) - h.k) * Math.min(1, dt * 3);
+      if (h.swirl && h.swirlMat) {
+        h.swirl.rotation.z += dt * (0.4 + h.k * 5);
+        h.swirlMat.opacity = 0.25 + h.k * 0.7;
+      }
+    }
+    for (const w of this.winds) {
+      const s = w.el.spec as Extract<ElementSpec, { kind: 'wind' }>;
+      w.k += ((w.el.open ? 1 : 0) - w.k) * Math.min(1, dt * 2);
+      w.mat.opacity = w.k * 0.4;
+      if (w.k < 0.01) continue;
+      const [x0, y0, x1, y1] = s.rect;
+      for (const m of w.streaks) {
+        const sd = m.userData.seed as number;
+        // 和物理的陣風同一組頻率（只是看起來一致，不必完全相同）
+        const gx = Math.sin(1.3 * t + sd) + 0.6 * Math.sin(3.7 * t + sd * 2);
+        const gy = Math.cos(1.1 * t + sd) + 0.6 * Math.sin(2.9 * t + sd * 3);
+        const vx = s.force[0] * 0.25 + gx * s.gust * 0.12;
+        const vy = s.force[1] * 0.25 + gy * s.gust * 0.12;
+        m.position.x += vx * dt;
+        m.position.y += vy * dt;
+        m.rotation.z = Math.atan2(vy, vx);
+        const lx = m.position.x - w.origin[0];
+        const ly = m.position.y - w.origin[1];
+        if (lx < x0) m.position.x += x1 - x0;
+        if (lx > x1) m.position.x -= x1 - x0;
+        if (ly < y0) m.position.y += y1 - y0;
+        if (ly > y1) m.position.y -= y1 - y0;
+      }
+    }
     for (const [f, m] of this.flipperMeshes) m.rotation.z = f.angle;
     for (const [el, m] of this.dropMeshes) {
       const target = el.down ? -1.8 : 1.3;

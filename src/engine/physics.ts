@@ -183,6 +183,8 @@ export interface ElementRT {
   normal?: V;
   /** spinner 最近一次被穿過時的速度（cm/s，繪圖用） */
   spinSpeed?: number;
+  /** 洞、漩渦、氣流是否打開 */
+  open?: boolean;
 }
 
 export interface PhysicsHit {
@@ -201,6 +203,8 @@ export class Physics {
   flippers: FlipperRT[] = [];
   elements: ElementRT[] = [];
   byHandle = new Map<number, ElementRT>();
+  /** 會對球施力的機關：漩渦、氣流 */
+  fields: ElementRT[] = [];
   input = { left: false, right: false };
   time = 0;
   layers = new Map<string, LayerRT>();
@@ -379,6 +383,20 @@ export class Physics {
         );
         break;
       }
+      case 'hole': {
+        const [x, y] = W(origin, spec.at);
+        this.fixed(
+          RAPIER.ColliderDesc.ball(spec.r * 0.6).setTranslation(x, y).setSensor(true).setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS),
+          el,
+        );
+        if (spec.vortex) this.fields.push(el);
+        this.setOpen(el, !spec.closed);
+        break;
+      }
+      case 'wind':
+        this.fields.push(el);
+        el.open = !spec.closed;
+        break;
       case 'drain': {
         const [x0, y0, x1, y1] = spec.rect;
         const [cx, cy] = W(origin, [(x0 + x1) / 2, (y0 + y1) / 2]);
@@ -480,6 +498,12 @@ export class Physics {
     for (const c of el.colliders) c.setEnabled(!down);
   }
 
+  /** 打開／關上洞、漩渦、氣流（關上的洞球會滾過去） */
+  setOpen(el: ElementRT, open: boolean): void {
+    el.open = open;
+    if (el.spec.kind === 'hole') for (const c of el.colliders) c.setEnabled(open);
+  }
+
   setGate(el: ElementRT, on: boolean): void {
     // plunger 的第二個 collider 是閘
     el.colliders[1]?.setEnabled(on);
@@ -502,6 +526,7 @@ export class Physics {
   step(): PhysicsHit[] {
     this.updateFlippers(DT);
     this.applySlope();
+    this.applyFields();
     this.applyRolling();
     const v0 = this.ball.linvel();
     this.prevVel = [v0.x, v0.y];
@@ -553,6 +578,55 @@ export class Physics {
     const ny = sy / slip;
     this.ball.setLinvel({ x: v.x - nx * a, y: v.y - ny * a }, true);
     this.roll = [this.roll[0] + nx * a * 2.5, this.roll[1] + ny * a * 2.5];
+  }
+
+  /**
+   * 漩渦與氣流。漩渦是檯面上下陷的碗：沿坡往中心滾，等於同時改變平移與滾動速度（不打滑）；
+   * 再加上繞中心的旋轉與阻尼，球會繞幾圈後沉進中心的洞。
+   * 氣流吹在球上（不經過檯面），只改平移速度，滾動摩擦會再把它拉回滾動。
+   */
+  private applyFields(): void {
+    const l = this.ballLayer;
+    if (!l || !this.ball.isDynamic() || !this.fields.length) return;
+    const [px, py] = this.ballPos();
+    for (const el of this.fields) {
+      if (!el.open || el.zone !== l.zone || (el.spec.layer ?? 'ground') !== l.id) continue;
+      const v = this.ball.linvel();
+      const s = el.spec;
+      if (s.kind === 'hole' && s.vortex) {
+        const [cx, cy] = W(el.origin, s.at);
+        const dx = cx - px;
+        const dy = cy - py;
+        const d = Math.hypot(dx, dy);
+        if (d >= s.vortex.r || d < 1e-3) continue;
+        const k = 1 - d / s.vortex.r;
+        const nx = dx / d;
+        const ny = dy / d;
+        const ain = s.vortex.pull * (0.35 + 0.65 * k);
+        const at = s.vortex.swirl * k;
+        // 往外跑的速度分量多扣一些：球不會被甩出去
+        const out = Math.max(0, -(v.x * nx + v.y * ny));
+        const damp = Math.exp(-DT * (1.5 + 4 * k));
+        const ax = (nx * ain - ny * at) * DT + nx * out * (1 - damp);
+        const ay = (ny * ain + nx * at) * DT + ny * out * (1 - damp);
+        const vx = (v.x + ax) * damp;
+        const vy = (v.y + ay) * damp;
+        this.roll = [this.roll[0] + (vx - v.x), this.roll[1] + (vy - v.y)];
+        this.ball.setLinvel({ x: vx, y: vy }, true);
+      } else if (s.kind === 'wind') {
+        const [x0, y0, x1, y1] = s.rect;
+        const lx = px - el.origin[0];
+        const ly = py - el.origin[1];
+        if (lx < x0 || lx > x1 || ly < y0 || ly > y1) continue;
+        const t = this.time;
+        // 確定性的陣風：幾個不同頻率的正弦疊起來（同一時間、同一位置的風一樣，測試可重現）
+        const gx = Math.sin(1.3 * t + 0.21 * ly) + 0.6 * Math.sin(3.7 * t + 1.9 + 0.13 * lx);
+        const gy = Math.cos(1.1 * t + 0.17 * lx) + 0.6 * Math.sin(2.9 * t + 0.7 + 0.11 * ly);
+        const ax = (s.force[0] + (s.gust * gx) / 1.6) * DT;
+        const ay = (s.force[1] + (s.gust * gy) / 1.6) * DT;
+        this.ball.setLinvel({ x: v.x + ax, y: v.y + ay }, true);
+      }
+    }
   }
 
   /** 斜坡上的沿坡重力 */
@@ -688,6 +762,8 @@ export class Physics {
       }
       case 'saucer':
         return { el, ev: { type: 'saucer', id } };
+      case 'hole':
+        return el.open ? { el, ev: { type: 'hole', id } } : null;
       case 'drain':
         return { el, ev: { type: 'hit', id: '__drain' } };
       default:

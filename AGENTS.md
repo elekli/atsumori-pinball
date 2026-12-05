@@ -13,6 +13,8 @@
 - `src/engine/`：與版面無關的引擎。`types.ts` 定義版面（TableDef）→ 區塊（ZoneDef）→ 機關（ElementSpec）；`frame.ts` 是標準區塊外框；`physics.ts` 單一 Rapier 世界；`game.ts` 流程（出球、托盤、鐵軌、球保、失球、敘事暫停）。
 - `src/render/`：three.js 場景與鏡頭（預設框打把區、球速快就拉遠、進特色小區域 `areas` 拉近、鐵軌上看全版面）。
 - 層：斜坡（ramp）與高台（deck）各自是一層，球只和同層機關碰撞；機關用 `layer` 指定所在層。
+- 洞（`hole`）：球掉進去走檯面底下（`Game.transit`），從 `exit` 冒出，或 `flight` 沿 Z 軸噴出飛到別層；加 `vortex` 就是會吸球的漩渦。氣流（`wind`）對範圍內的球施力。三者都可 `closed` 起始、由區塊規則 `api.setOpen` 開關。
+- 標準外框的 inlane 有連擊感應片（`inL`/`inR`）：經過後 `COMBO_WINDOW` 秒內打中目標分數加倍。沒有 outlane。
 - `src/tour/`：首次進入區塊的導覽。`plan.ts` 在獨立物理世界模擬「打把某一段」的擊球，`player.ts` 播放（鏡頭拉近、畫軌跡、說明條）。
 - 物理的球有「滾動速度」（`Physics.roll`）：碰撞只改平移速度，檯面摩擦（`ROLL_FRICTION`）再把兩者拉回純滾動。正面撞牆的球會被自己的轉動煞住；調 `ROLL_FRICTION`、打把速度或重力都要重跑可達性與導覽測試。
 - `src/leaderboard/` + `netlify/functions/scores.mts`：跨玩家排行榜（Netlify Functions + Blobs）。規則與檢查在 `shared.ts`，伺服器邏輯在 `server.ts`（可注入 store，測試用記憶體版）。分數由前端回報，只擋明顯的假分數與洗版。
@@ -21,6 +23,7 @@
 
 ## 約束
 - 立繪只在建置期生成；OpenRouter key 不得進前端或 repo（讀 `~/.claude/.env.local` 的 `OPENROUTER_TOKEN`）。
-- 改機關位置後跑 `tests/reach.test.ts` 與 `tests/tour.test.ts`：每個敘事目標都要打得到、球不得穿牆；「隱」要明顯比其他目標難；每個導覽提示的擊球都要真的打中。
+- 改機關位置後跑 `tests/reach.test.ts`、`tests/tour.test.ts` 與 `tests/balance.test.ts`：每個敘事目標都要打得到、球不得穿牆；「隱」要明顯比其他目標難；每個導覽提示的擊球都要真的打中；同一抉擇的兩個選項（助／斬、逃／罰）被「隨便打」打中的次數要相近。
+- 每個敘事目標至少兩條路（直接用打把打，或經過 bumper 組、洞、漩渦繞過去）。
 - 遊戲邏輯的計時用 `Game.after()`（物理時間），不要用 `setTimeout`，否則敘事暫停時會亂。
-- `?zone=B|C|D` 可直接跳區塊驗收。
+- `?zone=A|B|C|D` 可直接跳區塊驗收；加 `&grid` 顯示公分格線與每個機關的 id、座標（討論盤面時用）。

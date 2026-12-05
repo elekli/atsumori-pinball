@@ -172,9 +172,14 @@ body {
   font-variant-numeric: tabular-nums;
 }
 .board-list li {
+  /* 名字獨佔一整欄、可以換行；結局標籤放在名字下面，不和名字搶寬度 */
   display: grid;
-  grid-template-columns: 2em minmax(0, 1fr) auto auto;
-  gap: 8px;
+  grid-template-columns: 2em minmax(0, 1fr) auto;
+  grid-template-areas:
+    'rank name score'
+    'rank ending score';
+  column-gap: 10px;
+  row-gap: 1px;
   align-items: baseline;
   padding: 6px 4px;
   border-bottom: 1px solid rgba(42, 26, 18, 0.15);
@@ -184,22 +189,24 @@ body {
   font-weight: 700;
 }
 .board-rank {
+  grid-area: rank;
   text-align: right;
   color: var(--shu);
   font-weight: 700;
 }
 .board-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  grid-area: name;
+  overflow-wrap: anywhere;
 }
 .board-ending {
+  grid-area: ending;
   font-size: 0.8rem;
   color: rgba(42, 26, 18, 0.65);
 }
 .board-score {
+  grid-area: score;
+  align-self: center;
   text-align: right;
-  min-width: 5.5em;
 }
 .board-note {
   margin: 0 0 10px;

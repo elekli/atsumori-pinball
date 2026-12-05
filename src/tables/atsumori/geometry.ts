@@ -6,8 +6,8 @@ import type { ElementSpec } from '../../engine/types';
 // A 須磨の浦：出球桿、三支倒靶、左側旋轉片；右側斜坡「入海」通往左上高台「沖」（「組討」托盤），右上「管絃」三顆浪柱
 // 每區的 bumper 三顆一組放在遠端（A「管絃」右上、B「浪」拱下、C「月」左上、D「鐘」左上），中段留空。
 // B 組討：「助」「斬」兩支 standup，連擊三次定案；中央旋轉片
-// C 三途（放過之後）：「逃」「罰」兩靶；窄斜坡「影」上右上高台「闇」，用高台打把打進「隱」
-// D 發心（斬首之後）：最上方「青」「葉」「笛」滾道與拱頂的鐘，點亮後射上左側「山道」進高台「山門」的「寺」
+// C 三途（放過之後）：「逃」「罰」兩靶；窄斜坡「影」或漩渦「渦」上右上高台「闇」，用高台打把打進「隱」
+// D 發心（斬首之後）：最上方「青」「葉」「笛」滾道與左上的鐘，點亮後射上左側「山道」（或掉進鐘中間的井）進高台「山門」的「寺」
 
 export const ZONE_BOUNDS = {
   A: [-26, -4, 26, 152],
@@ -41,8 +41,10 @@ export function zoneA(): ElementSpec[] {
     { kind: 'bumper', sprite: 'wave', id: 'w2', at: [17, 111], r: 2.6, label: '波', sound: 'hichiriki:494' },
     { kind: 'bumper', sprite: 'wave', id: 'w3', at: [11, 118], r: 2.6, label: '波', sound: 'ryuteki:659' },
     { kind: 'lamp', id: 'g1', at: [15.5, 100.5], r: 1.2, label: '笙' },
-    { kind: 'lamp', id: 'g2', at: [12, 110.5], r: 1.2, label: '篳' },
+    { kind: 'lamp', id: 'g2', at: [18.6, 104.4], r: 1.2, label: '篳' },
     { kind: 'lamp', id: 'g3', at: [15.5, 121.5], r: 1.2, label: '笛' },
+    // 「潮」：三管合奏後在浪柱中間打開的洞。被浪柱彈進洞的球沿 Z 軸噴出、落到左上的高台「沖」（組討的第二條路）
+    { kind: 'hole', id: 'shio', at: [13, 110.7], r: 1.7, closed: true, flight: 16, exit: { at: [-8, 117], vel: [-12, -20], layer: 'oki' }, label: '潮' },
   ];
 }
 
@@ -67,11 +69,11 @@ export function zoneB(): ElementSpec[] {
 export function zoneC(): ElementSpec[] {
   return [
     ...standardFrame({ height: 140 }),
-    { kind: 'flipper', id: 'UL', side: 'left', pivot: [-22.5, 40], length: 6.5, rest: -28, up: 26, r0: 0.9, r1: 0.5 },
-    { kind: 'post', at: [-22.5, 40], r: 0.8 },
-    { kind: 'wall', id: 'ulGuide', points: [[-25, 46], [-23.3, 41.2]] },
-    { kind: 'target', id: 'flee', at: [-15, 61], facing: -48, w: 6, label: '逃' },
+    // 「逃」「罰」左右對稱：兩個選擇一樣難
+    { kind: 'target', id: 'flee', at: [-16, 54], facing: -35, w: 5, label: '逃' },
     { kind: 'target', id: 'punish', at: [16, 54], facing: 215, w: 5, label: '罰' },
+    // 「渦」：三途川的漩渦。三顆「月」都敲過才打開；球被吸進去、從水底噴上右上的高台「闇」（隱的第二條路）
+    { kind: 'hole', id: 'uzu', at: [1, 84], r: 1.8, closed: true, flight: 14, vortex: { r: 7.5, pull: 260, swirl: 220 }, exit: { at: [6.5, 111], vel: [-6, -18], layer: 'yami' }, label: '渦' },
     // 「月」三顆一組放在遠端左上（Space Cadet 式）：中段留空給球跑，打上遠端的球先在三角裡亂彈、
     // 被 bumper 吃掉方向與速度，不會直接沿拱頂原速落回打把
     { kind: 'bumper', sprite: 'moon', id: 'c1', at: [-15, 117], r: 2.5, label: '月' },
@@ -109,6 +111,10 @@ export function zoneD(): ElementSpec[] {
   return [
     ...standardFrame({ height: 150 }),
     ...guides,
+    // 鐘的中間有一口井「抜け道」：掉進去的球從檯面底下穿過，在「山道」入口下方冒出、直接衝上山道（寺的第二條路）
+    { kind: 'hole', id: 'nuke', at: [-14, 111.7], r: 1.4, delay: 0.9, exit: { at: [-8, 57], vel: [0, 215] }, label: '抜' },
+    // 「松風」：三口鐘都響過，上方吹起一陣亂風，把球留在滾道附近
+    { kind: 'wind', id: 'matsukaze', rect: [-24, 92, 24, 124], force: [0, 70], gust: 190, closed: true },
     // 右上打把：把回球道落下的球送回檯面上方
     { kind: 'flipper', id: 'UR', side: 'right', pivot: [22.5, 40], length: 6.5, rest: -28, up: 26, r0: 0.9, r1: 0.5 },
     { kind: 'post', at: [22.5, 40], r: 0.8 },

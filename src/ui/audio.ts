@@ -199,6 +199,21 @@ export class Sfx {
       case 'rail':
         this.noise(1.2, 0.08, 400);
         break;
+      case 'hole':
+        this.chime(98, 0.25, 0.9); // 掉進洞的悶響
+        this.noise(0.25, 0.12, 300);
+        break;
+      case 'vortex':
+        this.noise(0.9, 0.14, 500);
+        this.chime(147, 0.18, 1.2);
+        break;
+      case 'pop':
+        this.noise(0.12, 0.25, 1200);
+        this.chime(784, 0.1, 0.5);
+        break;
+      case 'wind':
+        this.noise(2.2, 0.1, 600);
+        break;
     }
   }
 }

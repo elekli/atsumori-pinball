@@ -1,5 +1,5 @@
 import { BALL_R } from './frame';
-import { DT, Physics, type ElementRT } from './physics';
+import { DT, Physics, type ElementRT, type LayerRT } from './physics';
 import type { GameEvent, LampState, NarrationCard, RailDef, TableDef, V, ZoneApi, ZoneDef } from './types';
 
 export type BallMode = 'plunger' | 'free' | 'held' | 'rail' | 'gone';
@@ -10,6 +10,29 @@ export interface Rail3 {
   duration: number;
   to: string;
 }
+
+/** 球在洞裡：沉下去 → 在檯面底下走 → 從出口冒出或噴出飛過去 */
+export interface Transit {
+  el: ElementRT;
+  /** 掉進洞時的位置與高度（世界座標） */
+  from: V;
+  fromZ: number;
+  center: V;
+  to: V;
+  toZ: number;
+  layer: LayerRT;
+  vel: V;
+  t: number;
+  sink: number;
+  under: number;
+  fly: number;
+  /** 噴出的拋物線高度（cm）；0 = 從出口冒出來 */
+  arc: number;
+  vortex: boolean;
+}
+
+/** 連擊：inlane 之後幾秒內打中目標 */
+export const COMBO_WINDOW = 3;
 
 export interface GameHooks {
   narrate(card: NarrationCard): Promise<void>;
@@ -43,6 +66,7 @@ const SCORES: Record<GameEvent['type'], number> = {
   rollover: 1000,
   spin: 0, // 依圈數另計
   saucer: 3000,
+  hole: 2000,
   flip: 0,
 };
 
@@ -80,6 +104,10 @@ export class Game {
   plungerHeld = false;
   ballSaveUntil = 0;
   heldSaucer: ElementRT | null = null;
+  transit: Transit | null = null;
+  /** 連擊截止的物理時間（0 = 沒有連擊） */
+  comboUntil = 0;
+  private comboLane: string | null = null;
   ended = false;
   /** 在區塊中開始時的分數（game over 重來用） */
   private zoneStartScore = 0;
@@ -132,6 +160,11 @@ export class Game {
     const z = this.zones.get(id)!;
     this.zone = z;
     this.zoneStartScore = this.score;
+    for (const e of this.physics.elements) {
+      if (e.zone !== id) continue;
+      if (e.spec.kind === 'hole') this.physics.setOpen(e, !e.spec.closed);
+      if (e.spec.kind === 'wind') this.physics.setOpen(e, !e.spec.closed);
+    }
     this.serve(true);
     this.pauseDepth++;
     try {
@@ -159,6 +192,8 @@ export class Game {
   serve(grantSave: boolean): void {
     const z = this.zone;
     this.heldSaucer = null;
+    this.transit = null;
+    this.endCombo();
     if (grantSave) this.ballSaveUntil = this.physics.time + (z.ballSave ?? 8);
     if (z.serve.kind === 'plunger') {
       const pl = this.physics.element(z.id, z.serve.plunger)!;
@@ -239,6 +274,7 @@ export class Game {
       }
       return;
     }
+    if (this.transit) this.stepTransit();
     if (this.holdAnim) {
       const a = this.holdAnim;
       a.t = Math.min(1, a.t + DT / 0.18);
@@ -256,6 +292,7 @@ export class Game {
       for (const t of due) t.fn();
     }
     if (this.paused) return;
+    if (this.comboUntil && ph.time > this.comboUntil) this.endCombo();
 
     const p = ph.ballPos();
     // plunger 出球道的閘
@@ -295,8 +332,21 @@ export class Game {
     }
     if (zone !== this.zone) return;
     if (ev.type === 'saucer') {
-      if (this.heldSaucer) return;
+      if (this.heldSaucer || this.transit) return;
       this.captureInSaucer(el);
+    }
+    if (ev.type === 'hole') {
+      if (this.heldSaucer || this.transit || this.mode !== 'free') return;
+      this.enterHole(el);
+    }
+    if (el.spec.kind === 'rollover' && el.spec.inlane) {
+      this.startCombo(zone, el.spec.id);
+    } else if (this.comboUntil && (ev.type === 'hit' || ev.type === 'drop' || ev.type === 'saucer' || ev.type === 'hole')) {
+      // 連擊：inlane 回來的那一擊打中目標，分數加倍
+      const bonus = SCORES[ev.type];
+      this.score += bonus;
+      this.hooks.toast(`連擊　+${bonus.toLocaleString()}`);
+      this.endCombo();
     }
     this.score += ev.type === 'spin' ? ev.turns * 110 : (SCORES[ev.type] ?? 0);
     this.hooks.sound?.((el.spec.kind === 'bumper' && el.spec.sound) || ev.type);
@@ -317,6 +367,101 @@ export class Game {
         if (this.heldSaucer === el && this.mode === 'held' && !this.rail) this.eject(zone, id);
       });
     }
+  }
+
+  private startCombo(zone: ZoneDef, lane: string): void {
+    this.endCombo();
+    this.comboUntil = this.physics.time + COMBO_WINDOW;
+    this.comboLane = `${zone.id}:${lane}`;
+    this.lamps.set(this.comboLane, 'blink');
+  }
+
+  private endCombo(): void {
+    if (this.comboLane) this.lamps.set(this.comboLane, 'off');
+    this.comboLane = null;
+    this.comboUntil = 0;
+  }
+
+  /** 球掉進洞：吸住，之後由 stepTransit 一步步搬到出口 */
+  private enterHole(el: ElementRT): void {
+    const spec = el.spec as Extract<typeof el.spec, { kind: 'hole' }>;
+    const zone = this.zones.get(el.zone)!;
+    const from = this.physics.ballPos();
+    const fromZ = this.physics.ballHeight();
+    const layer = this.physics.layerOf(zone.id, spec.exit.layer);
+    const center = this.toWorld(zone, spec.at);
+    const to = this.toWorld(zone, spec.exit.at);
+    const flight = spec.flight ?? 0;
+    const dist = Math.hypot(to[0] - center[0], to[1] - center[1]);
+    this.physics.hold();
+    this.transit = {
+      el,
+      from,
+      fromZ,
+      center,
+      to,
+      toZ: layer.z + BALL_R,
+      layer,
+      vel: spec.exit.vel,
+      t: 0,
+      sink: spec.vortex ? 0.5 : 0.2,
+      under: flight > 0 ? 0.25 : (spec.delay ?? 0.6),
+      fly: flight > 0 ? Math.min(1.3, Math.max(0.6, dist / 55)) : 0.12,
+      arc: flight,
+      vortex: !!spec.vortex,
+    };
+    this.mode = 'held';
+    this.hooks.sound?.(spec.vortex ? 'vortex' : 'hole');
+  }
+
+  /** 洞裡的球目前的位置（世界座標 x, y, z）與底下檯面的高度 */
+  transitPos(tr: Transit): { p: [number, number, number]; floor: number } {
+    const { t, sink, under, fly } = tr;
+    const BELOW = -3;
+    if (t < sink) {
+      const u = t / sink;
+      if (tr.vortex) {
+        // 繞著中心轉一圈半、半徑縮到 0
+        const r0 = Math.hypot(tr.from[0] - tr.center[0], tr.from[1] - tr.center[1]);
+        const a0 = Math.atan2(tr.from[1] - tr.center[1], tr.from[0] - tr.center[0]);
+        const a = a0 + u * Math.PI * 3;
+        const r = r0 * (1 - u);
+        return { p: [tr.center[0] + Math.cos(a) * r, tr.center[1] + Math.sin(a) * r, tr.fromZ + (BELOW - tr.fromZ) * u * u], floor: tr.fromZ - BALL_R };
+      }
+      const x = tr.from[0] + (tr.center[0] - tr.from[0]) * Math.min(1, u * 2);
+      const y = tr.from[1] + (tr.center[1] - tr.from[1]) * Math.min(1, u * 2);
+      return { p: [x, y, tr.fromZ + (BELOW - tr.fromZ) * u], floor: tr.fromZ - BALL_R };
+    }
+    if (t < sink + under) {
+      // 檯面底下：鏡頭跟著往出口移（地下通道）；要噴出的洞就停在洞口
+      const u = tr.arc > 0 ? 0 : (t - sink) / under;
+      const e = u * u * (3 - 2 * u);
+      return { p: [tr.center[0] + (tr.to[0] - tr.center[0]) * e, tr.center[1] + (tr.to[1] - tr.center[1]) * e, BELOW], floor: 0 };
+    }
+    const u = Math.min(1, (t - sink - under) / fly);
+    if (tr.arc > 0) {
+      const base = tr.fromZ + (tr.toZ - tr.fromZ) * u;
+      let z = base + 4 * tr.arc * u * (1 - u);
+      if (u < 0.1) z = BELOW + (z - BELOW) * (u / 0.1);
+      return {
+        p: [tr.center[0] + (tr.to[0] - tr.center[0]) * u, tr.center[1] + (tr.to[1] - tr.center[1]) * u, z],
+        floor: Math.max(0, base - BALL_R),
+      };
+    }
+    return { p: [tr.to[0], tr.to[1], BELOW + (tr.toZ - BELOW) * u], floor: tr.toZ - BALL_R };
+  }
+
+  private stepTransit(): void {
+    const tr = this.transit!;
+    tr.t += DT;
+    const { p } = this.transitPos(tr);
+    this.physics.moveHeld([p[0], p[1]]);
+    const end = tr.sink + tr.under + tr.fly;
+    if (tr.t >= tr.sink + tr.under && tr.t - DT < tr.sink + tr.under) this.hooks.sound?.('pop');
+    if (tr.t < end) return;
+    this.transit = null;
+    this.physics.release(tr.to, tr.vel, tr.layer);
+    this.mode = 'free';
   }
 
   private captureInSaucer(el: ElementRT): void {
@@ -403,6 +548,7 @@ export class Game {
     this.physics.hold();
     this.holdAnim = null;
     this.heldSaucer = null;
+    this.transit = null;
     this.mode = 'rail';
     this.rail = { points: pts, t: 0, duration: Math.max(1.6, len / 85), to };
     this.hooks.sound?.('rail');
@@ -421,6 +567,12 @@ export class Game {
         game.lamps.set(`${zone.id}:${id}`, state);
       },
       lampState: (id) => game.lamps.get(`${zone.id}:${id}`) ?? 'off',
+      setOpen: (id, open) => {
+        const el = game.physics.element(zone.id, id);
+        if (el) game.physics.setOpen(el, open);
+      },
+      isOpen: (id) => !!game.physics.element(zone.id, id)?.open,
+      after: (sec, fn) => game.after(sec, fn),
       resetBank: (bank) => {
         for (const e of game.physics.elements)
           if (e.zone === zone.id && e.spec.kind === 'drop' && e.spec.bank === bank) game.physics.setDrop(e, false);
@@ -462,8 +614,15 @@ export class Game {
   /** 目前球所在的 3D 位置（給繪圖用） */
   ball3(): [number, number, number] {
     if (this.mode === 'rail' && this.rail) return sampleRail(this.rail.points, this.rail.t);
+    if (this.transit) return this.transitPos(this.transit).p;
     const [x, y] = this.physics.ballPos();
     return [x, y, this.physics.ballHeight()];
+  }
+
+  /** 球底下那一層檯面的高度（影子畫在這裡） */
+  ballFloor(): number {
+    if (this.transit) return this.transitPos(this.transit).floor;
+    return this.physics.ballHeight() - BALL_R;
   }
 }
 

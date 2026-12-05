@@ -41,10 +41,41 @@ type ElementKinds =
     }
   | { kind: 'target'; id: string; at: V; /** 打擊面朝向（度） */ facing: number; w: number; label?: string }
   | { kind: 'drop'; id: string; bank: string; at: V; facing: number; w: number; label?: string }
-  | { kind: 'rollover'; id: string; at: V; r: number; label?: string; sprite?: string }
+  | {
+      kind: 'rollover';
+      id: string;
+      at: V;
+      r: number;
+      label?: string;
+      sprite?: string;
+      /** 回到打把的內側通道（inlane）：經過後短時間內打中目標算連擊 */
+      inlane?: boolean;
+    }
   /** 旋轉片（spinner）：球穿過時依速度轉幾圈，每圈計分 */
   | { kind: 'spinner'; id: string; at: V; /** 球穿過的方向（度） */ facing: number; w: number }
   | { kind: 'saucer'; id: string; at: V; r: number; eject: V; label?: string; sprite?: string }
+  /**
+   * 洞：球掉進去，走檯面底下的通道，從 exit 出來（地下通道、傳送）。
+   * `flight` > 0 時球從洞口沿 Z 軸噴出、畫拋物線飛到 exit（可落在高台上）。
+   * `vortex` 讓洞變成漩渦：範圍內的球被往中心吸、繞著轉，最後沉進洞裡。
+   * `closed` 的洞一開始蓋著（球滾過去不會掉），由區塊規則 `api.setOpen` 打開。
+   */
+  | {
+      kind: 'hole';
+      id: string;
+      at: V;
+      r: number;
+      exit: { at: V; vel: V; layer?: string };
+      /** 在檯面底下走多久（秒），預設 0.6 */
+      delay?: number;
+      /** 噴出的拋物線最高點（cm，相對兩端較高者）；0 或省略 = 從 exit 冒出來 */
+      flight?: number;
+      vortex?: { r: number; pull: number; swirl: number };
+      closed?: boolean;
+      label?: string;
+    }
+  /** 氣流：範圍內的球受一股平均風力 force 加上隨時間變化的陣風 gust（cm/s²）；`closed` 時無風 */
+  | { kind: 'wind'; id: string; rect: [number, number, number, number]; force: V; gust: number; closed?: boolean }
   | { kind: 'lamp'; id: string; at: V; r: number; label?: string; color?: string }
   | { kind: 'drain'; id: string; rect: [number, number, number, number] }
   | {
@@ -90,6 +121,7 @@ export type GameEvent =
   | { type: 'rollover'; id: string }
   | { type: 'spin'; id: string; turns: number }
   | { type: 'saucer'; id: string }
+  | { type: 'hole'; id: string }
   | { type: 'flip'; side: 'left' | 'right' };
 
 export interface NarrationCard {
@@ -109,6 +141,11 @@ export interface ZoneApi {
   lamp(id: string, state: LampState): void;
   lampState(id: string): LampState;
   resetBank(bank: string): void;
+  /** 打開或關上洞、漩渦、氣流 */
+  setOpen(id: string, open: boolean): void;
+  /** 物理時間 seconds 秒後執行（敘事暫停時不走） */
+  after(seconds: number, fn: () => void): void;
+  isOpen(id: string): boolean;
   toast(text: string): void;
   narrate(card: NarrationCard): Promise<void>;
   /** 把球吸住（磁鐵），停止物理 */

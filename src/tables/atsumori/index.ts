@@ -55,6 +55,12 @@ const zA: ZoneDef = {
       title: '管絃',
       text: '右上三顆浪柱是笙、篳篥、龍笛。今晨天未亮，一之谷城中傳出過管絃聲；三管都敲響，就能再聽一次。',
     },
+    {
+      focus: [13, 111],
+      radius: 10,
+      title: '潮',
+      text: '三管合奏之後，浪柱中間的「潮」會打開。被浪柱彈進去的球會被潮水托起、噴到左上的「沖」：不走斜坡也能追進海裡。',
+    },
   ],
   art: artA,
   deckArt: { oki: deckOki },
@@ -62,6 +68,7 @@ const zA: ZoneDef = {
     api.flags.called = false;
     for (const id of ['d1', 'd2', 'd3', 'l1', 'l2', 'l3']) api.lamp(id, 'blink');
     api.lamp('kumi', 'off');
+    api.lamp('shio', 'off');
     for (const id of Object.values(KANGEN)) api.lamp(id, 'off');
     api.resetBank('call');
     api.toast('擊倒「返」「せ」「や」三靶，喊住那名武者');
@@ -72,6 +79,12 @@ const zA: ZoneDef = {
       api.lamp(`l${ev.id.slice(1)}`, 'on');
     }
     if (ev.type === 'bumper' && ev.id in KANGEN) kangen(api, ev.id);
+    if (ev.type === 'hole' && ev.id === 'shio') {
+      // 潮只托一次：再合奏一次才會再打開
+      api.setOpen('shio', false);
+      api.lamp('shio', 'off');
+      api.toast('潮水把球托上了「沖」');
+    }
     if (ev.type === 'bank' && ev.bank === 'call') {
       api.flags.called = true;
       api.lamp('kumi', 'blink');
@@ -105,15 +118,17 @@ function kangen(api: ZoneApi, bumper: string) {
   if (!lamps.every((id) => api.lampState(id) === 'on')) return;
   for (const id of lamps) api.lamp(id, 'off');
   api.score(10000);
+  api.setOpen('shio', true);
+  api.lamp('shio', 'blink');
   if (api.flags.kangenHeard) {
     api.sound('kangen');
-    api.toast('管絃　+10,000');
+    api.toast('管絃　+10,000　「潮」打開了');
     return;
   }
   api.flags.kangenHeard = true;
   void api.spotlight({
     title: '拂曉的管絃',
-    text: '笙、篳篥、龍笛三管齊鳴。今晨天未亮時，一之谷城中傳出的就是這樣的管絃；熊谷在城外聽見，只當是平家公達在作樂。',
+    text: '笙、篳篥、龍笛三管齊鳴。今晨天未亮時，一之谷城中傳出的就是這樣的管絃；熊谷在城外聽見，只當是平家公達在作樂。浪柱中間的「潮」打開了。',
     focus: 'w2',
     sound: 'kangen',
   });
@@ -133,7 +148,8 @@ const zB: ZoneDef = {
   bounds: ZONE_BOUNDS.B,
   elements: zoneB(),
   art: artB,
-  serve: { kind: 'kick', at: [-17, 70], vel: [45, -25] },
+  // 從正中央落下：不偏向任何一邊的打把（以前從左邊踢向右打把，第一擊總是打到「助」）
+  serve: { kind: 'kick', at: [0, 76], vel: [0, -10] },
   tour: [
     {
       focus: [-16, 52],
@@ -201,6 +217,8 @@ const PICK_SPOT = {
   hide: { title: '隱', text: '球走過窄斜坡「影」、擦過高台上的石頭，沉進「隱」：這個謊，只有最難走的路藏得住。' },
 };
 
+const MOONS = ['c1', 'c2', 'c3'];
+
 const zC: ZoneDef = {
   id: 'C',
   name: '三途',
@@ -208,7 +226,7 @@ const zC: ZoneDef = {
   bounds: ZONE_BOUNDS.C,
   areas: [
     { id: 'yami', rect: [1, 99, 22, 127], layer: 'yami' },
-    { id: 'moon', rect: [-8, 80, 7, 98], layer: 'ground' },
+    { id: 'uzu', rect: [-8, 76, 10, 93], layer: 'ground' },
   ],
   elements: zoneC(),
   art: artC,
@@ -219,8 +237,8 @@ const zC: ZoneDef = {
       focus: [-15, 61],
       radius: 11,
       title: '逃',
-      text: '「逃」「罰」各打三次就定案。',
-      shot: { flipper: 'R', at: 0.7, target: 'flee' },
+      text: '「逃」「罰」左右對稱，哪一個先打中三次就定案。',
+      shot: { flipper: 'R', at: 0.8, target: 'flee' },
     },
     {
       focus: [16, 54],
@@ -243,16 +261,39 @@ const zC: ZoneDef = {
       text: '高台上有自己的打把，跟左打把一起動。石頭擋在「隱」前面，只有從尖端擦過去的球進得了。',
       shot: { flipper: 'DL', at: 0.85, target: 'hide' },
     },
+    {
+      focus: [-4, 100],
+      radius: 22,
+      title: '月與渦',
+      text: '左上三輪「月」都敲響之後，中央的「渦」會張開：被捲進去的球從川底噴上高台「闇」，是上「隱」的第二條路。',
+    },
   ],
   async onEnter(api) {
     api.flags.flee = 0;
     api.flags.punish = 0;
     tallyLamps(api);
     for (const id of ['flee', 'punish', 'hide']) api.lamp(id, 'blink');
+    api.flags.moons = [];
+    api.lamp('uzu', 'off');
     await api.narrate(CARDS.crossroads);
   },
   onEvent(api, ev) {
     if (api.flags.resolved) return;
+    if (ev.type === 'bumper' && MOONS.includes(ev.id) && !api.isOpen('uzu')) {
+      const moons = api.flags.moons as string[];
+      if (!moons.includes(ev.id)) moons.push(ev.id);
+      if (moons.length === MOONS.length) {
+        api.setOpen('uzu', true);
+        api.lamp('uzu', 'blink');
+        api.toast('三輪月都響了：中央的「渦」張開');
+      }
+    }
+    if (ev.type === 'hole' && ev.id === 'uzu') {
+      api.setOpen('uzu', false);
+      api.lamp('uzu', 'off');
+      api.flags.moons = [];
+      api.toast('渦把球噴上了「闇」');
+    }
     let pick: 'flee' | 'punish' | 'hide' | null = null;
     if (ev.type === 'hit' && (ev.id === 'flee' || ev.id === 'punish')) {
       const n = ((api.flags[ev.id] as number) ?? 0) + 1;
@@ -274,6 +315,9 @@ const zC: ZoneDef = {
 };
 
 const LANES = ['ao', 'ha', 'fue'];
+const BELLS = ['k1', 'k2', 'k3'];
+/** 松風吹多久（物理秒） */
+const WIND_TIME = 10;
 
 const zD: ZoneDef = {
   id: 'D',
@@ -310,10 +354,18 @@ const zD: ZoneDef = {
       text: '「寺」還沒亮，球會沿右邊的下山道落到右上打把；從這裡能把球送回左上那組鐘，在鐘之間彈開。',
       shot: { flipper: 'UR', at: 0.85, target: 'k2' },
     },
+    {
+      focus: [-14, 112],
+      radius: 11,
+      title: '抜け道',
+      text: '三口鐘中間有一口井。掉進去的球從檯面底下穿過，在「山道」入口冒出來、直接衝上山道。三口鐘都響過，上方會吹起「松風」，把球留在滾道與鐘附近。',
+    },
   ],
   async onEnter(api) {
     for (const id of LANES) api.lamp(id, 'off');
     api.lamp('tera', 'off');
+    api.lamp('nuke', 'on');
+    api.flags.bells = [];
     await api.narrate(CARDS.hosshin);
   },
   onEvent(api, ev) {
@@ -324,6 +376,18 @@ const zD: ZoneDef = {
       LANES.forEach((id, i) => api.lamp(id, rot[i]));
       return;
     }
+    if (ev.type === 'bumper' && BELLS.includes(ev.id) && !api.isOpen('matsukaze')) {
+      const bells = api.flags.bells as string[];
+      if (!bells.includes(ev.id)) bells.push(ev.id);
+      if (bells.length === BELLS.length) {
+        api.flags.bells = [];
+        api.setOpen('matsukaze', true);
+        api.toast('三口鐘都響了：松風吹起');
+        api.sound('wind');
+        api.after(WIND_TIME, () => api.setOpen('matsukaze', false));
+      }
+    }
+    if (ev.type === 'hole' && ev.id === 'nuke') api.toast('抜け道：從山道入口衝出');
     if (ev.type === 'rollover' && LANES.includes(ev.id)) {
       api.lamp(ev.id, 'on');
       if (LANES.every((id) => api.lampState(id) === 'on') && api.lampState('tera') === 'off') {
