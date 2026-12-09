@@ -33,27 +33,28 @@ type ElementKinds =
       id: string;
       at: V;
       r: number;
-      label?: string;
-      /** public/sprites/ 下的圖，取代文字 */
+      /** public/sprites/ 下的圓形圖（蓋子） */
       sprite?: string;
       /** 打中時的音效名（取代預設的 bumper 音） */
       sound?: string;
     }
-  | { kind: 'target'; id: string; at: V; /** 打擊面朝向（度） */ facing: number; w: number; label?: string }
-  | { kind: 'drop'; id: string; bank: string; at: V; facing: number; w: number; label?: string }
+  /** 盤面不寫字：靶前方的燈片用 sprite（public/sprites/），省略就是純色燈片 */
+  | { kind: 'target'; id: string; at: V; /** 打擊面朝向（度） */ facing: number; w: number; sprite?: string }
+  | { kind: 'drop'; id: string; bank: string; at: V; facing: number; w: number; sprite?: string }
   | {
       kind: 'rollover';
       id: string;
       at: V;
       r: number;
-      label?: string;
       sprite?: string;
+      /** 沒有 sprite 時畫箭頭燈片，箭頭朝向（度，預設 90 = 朝上） */
+      arrow?: number;
       /** 回到打把的內側通道（inlane）：經過後短時間內打中目標算連擊 */
       inlane?: boolean;
     }
   /** 旋轉片（spinner）：球穿過時依速度轉幾圈，每圈計分 */
   | { kind: 'spinner'; id: string; at: V; /** 球穿過的方向（度） */ facing: number; w: number }
-  | { kind: 'saucer'; id: string; at: V; r: number; eject: V; label?: string; sprite?: string }
+  | { kind: 'saucer'; id: string; at: V; r: number; eject: V; sprite?: string }
   /**
    * 洞：球掉進去，走檯面底下的通道，從 exit 出來（地下通道、傳送）。
    * `flight` > 0 時球從洞口沿 Z 軸噴出、畫拋物線飛到 exit（可落在高台上）。
@@ -72,11 +73,11 @@ type ElementKinds =
       flight?: number;
       vortex?: { r: number; pull: number; swirl: number };
       closed?: boolean;
-      label?: string;
     }
   /** 氣流：範圍內的球受一股平均風力 force 加上隨時間變化的陣風 gust（cm/s²）；`closed` 時無風 */
   | { kind: 'wind'; id: string; rect: [number, number, number, number]; force: V; gust: number; closed?: boolean }
-  | { kind: 'lamp'; id: string; at: V; r: number; label?: string; color?: string }
+  /** 燈片：有 sprite 畫圓形圖，否則畫箭頭（arrow 是朝向，度，預設朝上） */
+  | { kind: 'lamp'; id: string; at: V; r: number; sprite?: string; arrow?: number; color?: string }
   | { kind: 'drain'; id: string; rect: [number, number, number, number] }
   | {
       kind: 'plunger';
@@ -175,16 +176,28 @@ export interface ZoneDef {
   serve: ServeSpec;
   /** 進入區塊後的球保時間（秒） */
   ballSave?: number;
-  /** 檯面圖：在 canvas 上畫底圖（座標已轉為區塊座標，1 單位 = 1 cm） */
-  art?: (g: CanvasRenderingContext2D) => void;
-  /** 高台的檯面圖（區塊座標），key = deck id */
-  deckArt?: Record<string, (g: CanvasRenderingContext2D) => void>;
+  /** 檯面底圖（區塊座標） */
+  art?: ArtSpec;
+  /** 高台的檯面圖，key = deck id；圖層 rect 省略時鋪滿高台 */
+  deckArt?: Record<string, ArtSpec>;
   /** 特色小區域：球進入時鏡頭拉近 */
   areas?: AreaDef[];
   /** 首次進入時的導覽 */
   tour?: TourStep[];
   onEnter?(api: ZoneApi): void | Promise<void>;
   onEvent?(api: ZoneApi, ev: GameEvent): void;
+}
+
+/**
+ * 檯面圖：幾張貼圖（public/ 下）依區塊座標鋪上去，接縫用すやり霞（金霞帶）蓋住。
+ * 圖等比例裁切填滿 rect（cover）。`fade` 是下、上邊淡出的長度（cm），和相鄰圖層交疊時用。
+ */
+export interface ArtSpec {
+  /** 圖載入前與圖層之間露出的底色 */
+  base: string;
+  layers: { src: string; rect?: [number, number, number, number]; fade?: [number, number] }[];
+  /** 霞帶：y 是中心線（cm） */
+  mist?: { y: number; color: string; seed?: number }[];
 }
 
 export interface AreaDef {

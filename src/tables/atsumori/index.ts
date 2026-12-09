@@ -33,7 +33,7 @@ const zA: ZoneDef = {
       focus: [-11, 49],
       radius: 11,
       title: '返せや',
-      text: '先擊倒左邊「返」「せ」「や」三支倒靶，喊住那名往海裡逃的平家大將：追不上船，只能激他回頭應戰。',
+      text: '先擊倒左邊三支畫著扇子的倒靶（熊谷揚扇喊「返せや」），喊住那名往海裡逃的平家大將：追不上船，只能激他回頭應戰。',
       shot: { flipper: 'R', at: 0.85, target: 'd1' },
     },
     {
@@ -71,7 +71,7 @@ const zA: ZoneDef = {
     api.lamp('shio', 'off');
     for (const id of Object.values(KANGEN)) api.lamp(id, 'off');
     api.resetBank('call');
-    api.toast('擊倒「返」「せ」「や」三靶，喊住那名武者');
+    api.toast('擊倒左邊三支扇靶，喊住那名武者');
   },
   onEvent(api, ev) {
     if (ev.type === 'drop') {
@@ -90,7 +90,7 @@ const zA: ZoneDef = {
       api.lamp('kumi', 'blink');
       void api.spotlight({
         title: '喊住了他',
-        text: '「返」「せ」「や」三靶全倒：熊谷那聲「竟讓敵人看見你的背影！」傳到浪間，武者勒馬回頭。接著射上右邊的「入海」。',
+        text: '三支扇靶全倒：「返せや」——熊谷那聲「竟讓敵人看見你的背影！」傳到浪間，武者勒馬回頭。接著射上右邊的「入海」。',
         focus: 'd2',
       });
     }
@@ -155,14 +155,14 @@ const zB: ZoneDef = {
       focus: [-16, 52],
       radius: 11,
       title: '助',
-      text: '「助」在左邊。連續打中同一靶三次才算定案；中途打到另一靶，就從那一靶重新數。',
+      text: '「助」（伸出的手）在左邊。連續打中同一靶三次才算定案；中途打到另一靶，就從那一靶重新數。',
       shot: { flipper: 'R', at: 0.8, target: 'spare' },
     },
     {
       focus: [16, 52],
       radius: 11,
       title: '斬',
-      text: '「斬」在右邊，用另一支打把打。',
+      text: '「斬」（舉起的刀）在右邊，用另一支打把打。',
       shot: { flipper: 'L', at: 0.8, target: 'slay' },
     },
   ],
@@ -237,7 +237,7 @@ const zC: ZoneDef = {
       focus: [-15, 61],
       radius: 11,
       title: '逃',
-      text: '「逃」「罰」左右對稱，哪一個先打中三次就定案。',
+      text: '「逃」（夜裡奔馬）在左、「罰」（放下的刀）在右，左右對稱，哪一個先打中三次就定案。',
       shot: { flipper: 'R', at: 0.8, target: 'flee' },
     },
     {
@@ -337,7 +337,7 @@ const zD: ZoneDef = {
       focus: [0, 128],
       radius: 13,
       title: '青葉の笛',
-      text: '最上方「青」「葉」「笛」三條滾道全部點亮；沿外側繞上拱頂的球會落進滾道。每按一次打把，亮燈就左右輪轉一格：把暗的那條轉到球會落下的地方。',
+      text: '最上方「青」（竹）「葉」「笛」三條滾道全部點亮；沿外側繞上拱頂的球會落進滾道。每按一次打把，亮燈就左右輪轉一格：把暗的那條轉到球會落下的地方。',
       shot: { flipper: 'L', at: 0.35, target: 'fue' },
     },
     {

@@ -100,8 +100,8 @@ export function standardFrame(opts: FrameOptions = {}): ElementSpec[] {
     const t2: V = [c1[0], c1[1] + 10];
     els.push({ kind: 'sling', id: 'slingR', tri: [t2, c2, c1], face: [0, 1] });
     // inlane 上的感應片：球從這裡滾回打把，接著打中目標算連擊
-    els.push({ kind: 'rollover', id: 'inL', at: onOffsetLine(lf0, lEnd, 2.2, -hw + 7.5, 1), r: 0.9, label: '連', inlane: true });
-    els.push({ kind: 'rollover', id: 'inR', at: onOffsetLine(rf0, rEnd, 2.2, rightX - 7.5, -1), r: 0.9, label: '連', inlane: true });
+    els.push({ kind: 'rollover', id: 'inL', at: onOffsetLine(lf0, lEnd, 2.2, -hw + 7.5, 1), r: 0.9, inlane: true });
+    els.push({ kind: 'rollover', id: 'inR', at: onOffsetLine(rf0, rEnd, 2.2, rightX - 7.5, -1), r: 0.9, inlane: true });
   }
 
   if (opts.plunger) {
