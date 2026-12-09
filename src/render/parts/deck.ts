@@ -1,10 +1,8 @@
 import * as THREE from 'three';
 import { BALL_R } from '../../engine/frame';
-import { onArtLoaded, paintArt } from '../art';
+import { artTexture, PLAYFIELD_TINT } from '../art';
 import type { PartBuilder } from './context';
 
-/** 檯面底圖略壓暗，讓機關跳出來 */
-export const PLAYFIELD_TINT = '#cfc6b8';
 /** 球在高台底下時，高台的不透明度 */
 const DECK_FADE = 0.3;
 
@@ -16,21 +14,8 @@ export const deck: PartBuilder<'deck'> = (_el, spec, ctx) => {
   const xs = spec.outline.map((p) => p[0]);
   const ys = spec.outline.map((p) => p[1]);
   const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-  const ppc = 16;
-  const c = document.createElement('canvas');
-  c.width = Math.round((x1 - x0) * ppc);
-  c.height = Math.round((y1 - y0) * ppc);
-  const g = c.getContext('2d')!;
-  g.setTransform(ppc, 0, 0, -ppc, -x0 * ppc, y1 * ppc);
   const art = ctx.zone.deckArt?.[spec.id] ?? { base: spec.color ?? '#e8dcc0', layers: [] };
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  const paint = () => {
-    paintArt(g, art, [x0, y0, x1, y1]);
-    tex.needsUpdate = true;
-  };
-  paint();
-  onArtLoaded(art, paint);
+  const tex = artTexture(art, [x0, y0, x1, y1], 16);
   // ShapeGeometry 的 UV 就是頂點座標，換算到貼圖範圍
   tex.repeat.set(1 / (x1 - x0), 1 / (y1 - y0));
   tex.offset.set(-(x0 + o[0]) / (x1 - x0), -(y0 + o[1]) / (y1 - y0));

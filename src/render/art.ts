@@ -1,5 +1,11 @@
+import * as THREE from 'three';
 import type { ArtSpec } from '../engine/types';
-import { publicImage } from './parts/textures';
+import { publicImage, whenLoaded } from './parts/textures';
+
+/** 檯面底圖略壓暗，讓機關跳出來（檯面與高台的材質色） */
+export const PLAYFIELD_TINT = '#cfc6b8';
+
+const loaded = (img: HTMLImageElement) => img.complete && img.naturalWidth > 0;
 
 type Rect = [number, number, number, number];
 type G = CanvasRenderingContext2D;
@@ -96,22 +102,40 @@ function mist(g: G, [x0, , x1]: Rect, y: number, color: string, seed: number): v
   }
 }
 
-/** 畫檯面圖；還沒載入的圖層先跳過（用 `onArtLoaded` 在載入後重畫） */
+/** 畫檯面圖；還沒載入的圖層先跳過（`artTexture` 在載入後重畫） */
 export function paintArt(g: G, spec: ArtSpec, bounds: Rect): void {
   const [x0, y0, x1, y1] = bounds;
   g.fillStyle = spec.base;
   g.fillRect(x0 - 2, y0 - 2, x1 - x0 + 4, y1 - y0 + 4);
   for (const l of spec.layers) {
     const img = publicImage(l.src);
-    if (img.complete && img.naturalWidth) drawLayer(g, img, l.rect ?? bounds, l.fade);
+    if (loaded(img)) drawLayer(g, img, l.rect ?? bounds, l.fade);
   }
   spec.mist?.forEach((m, i) => mist(g, bounds, m.y, m.color, m.seed ?? 17 + i * 31));
 }
 
-/** 每張還沒載入的圖載入後呼叫一次 fn */
-export function onArtLoaded(spec: ArtSpec, fn: () => void): void {
+/**
+ * 檯面圖的貼圖：canvas 設成區塊座標（y 朝上、ppc px/cm）畫 spec，每張圖載入後重畫。
+ * `overlay` 在 spec 之後畫（例如 ?grid 格線）。
+ */
+export function artTexture(spec: ArtSpec, bounds: Rect, ppc: number, overlay?: (g: G) => void): THREE.CanvasTexture {
+  const [x0, y0, x1, y1] = bounds;
+  const c = document.createElement('canvas');
+  c.width = Math.round((x1 - x0) * ppc);
+  c.height = Math.round((y1 - y0) * ppc);
+  const g = c.getContext('2d')!;
+  g.setTransform(ppc, 0, 0, -ppc, -x0 * ppc, y1 * ppc);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const paint = () => {
+    paintArt(g, spec, bounds);
+    overlay?.(g);
+    tex.needsUpdate = true;
+  };
+  paint();
   for (const l of spec.layers) {
     const img = publicImage(l.src);
-    if (!(img.complete && img.naturalWidth)) img.addEventListener('load', fn, { once: true });
+    if (!loaded(img)) whenLoaded(img, paint);
   }
+  return tex;
 }

@@ -12,7 +12,8 @@ import { post, sling, wall } from './structure';
 import { target } from './target';
 import { wind } from './wind';
 
-export const PARTS: { [K in Kind]?: PartBuilder<K> } = {
+/** flipper 由 physics.flippers 另外畫（flipperMesh）；drain 不畫。其餘每種都要登錄，漏了編譯會失敗 */
+export const PARTS: { [K in Exclude<Kind, 'flipper' | 'drain'>]: PartBuilder<K> } & { [K in 'flipper' | 'drain']?: never } = {
   wall,
   post,
   sling,
@@ -28,10 +29,8 @@ export const PARTS: { [K in Kind]?: PartBuilder<K> } = {
   spinner,
   ramp,
   deck,
-  // flipper 由 physics.flippers 另外畫（flipperMesh）；drain 不畫
 };
 
 export { flipperMesh } from './flipper';
-export { PLAYFIELD_TINT } from './deck';
 export { WALL_H } from './structure';
 export type { FrameInfo, Mats, PartCtx, PartVis } from './context';

@@ -6,9 +6,9 @@ import { sampleRail, type Game } from '../engine/game';
 import { DT, type ElementRT, type FlipperRT } from '../engine/physics';
 import { SAMPLE_EVERY } from '../tour/plan';
 import type { ElementSpec, LampState, V, ZoneDef } from '../engine/types';
-import { onArtLoaded, paintArt } from './art';
+import { artTexture, PLAYFIELD_TINT } from './art';
 import { CameraRig, type Rect } from './camera';
-import { flipperMesh, PARTS, PLAYFIELD_TINT, type FrameInfo, type Mats, type PartCtx, type PartVis } from './parts';
+import { flipperMesh, PARTS, type FrameInfo, type Mats, type PartCtx, type PartVis } from './parts';
 import type { LampOptions } from './parts/context';
 import { glowTexture, publicImage, softShadowTexture, whenLoaded } from './parts/textures';
 
@@ -215,23 +215,10 @@ export class TableView {
     const [bx0, by0, bx1, by1] = z.bounds;
     const w = bx1 - bx0;
     const h = by1 - by0;
-    const c = document.createElement('canvas');
     // 長檯面降低解析度，避免手機上貼圖超過 4096
     const ppc = Math.min(PX_PER_CM, 4096 / h, 4096 / w);
-    c.width = Math.round(w * ppc);
-    c.height = Math.round(h * ppc);
-    const g = c.getContext('2d')!;
-    g.setTransform(ppc, 0, 0, -ppc, -bx0 * ppc, by1 * ppc);
-    const tex = new THREE.CanvasTexture(c);
-    tex.colorSpace = THREE.SRGBColorSpace;
+    const tex = artTexture(z.art ?? { base: '#e8dcc0', layers: [] }, z.bounds, ppc, GRID ? (g) => drawGrid(g, z.bounds) : undefined);
     tex.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
-    const paint = () => {
-      if (z.art) paintArt(g, z.art, z.bounds);
-      if (GRID) drawGrid(g, z.bounds);
-      tex.needsUpdate = true;
-    };
-    paint();
-    if (z.art) onArtLoaded(z.art, paint);
     const pf = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.55, metalness: 0, color: PLAYFIELD_TINT }));
     pf.position.set(z.origin[0] + (bx0 + bx1) / 2, z.origin[1] + (by0 + by1) / 2, 0);
     this.scene.add(pf);
