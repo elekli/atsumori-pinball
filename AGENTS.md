@@ -6,6 +6,7 @@
 - `pnpm dev`：開發伺服器（只綁 127.0.0.1；手機測試用 `tailscale serve` 轉出）
 - `pnpm test`：物理可達性與遊戲流程測試（Node，無瀏覽器）
 - `pnpm build`：型別檢查 + 打包
+- 部署：Netlify 接 GitHub，push 到 `main` 自動更新正式站 https://atsumori-pinball.netlify.app ；PR 有各自的預覽網址（預覽站的分數不寫正式排行榜）
 - `netlify dev --target-port <vite port> --command "pnpm vite --port <vite port>"`：連同排行榜 Function 與本機 Blobs 一起跑（`pnpm dev` 沒有 `/api/scores`，排行榜會顯示無法連線）
 - `pnpm art [id ...]`：用 OpenRouter `openai/gpt-image-2.5-sunburst` 生浮世繪立繪（`public/portraits/`）、機關 sprite（`public/sprites/`）、檯面底圖與高台／機櫃／漩渦貼圖（`public/art/`）（只補缺的；給 id 則重生）。圖缺了遊戲照樣能玩：立繪退回純文字卡、sprite 退回色盤、底圖退回 `base` 色。盤面用的圖都帶既有立繪或 sprite 當 `input_references`，風格才會一致；新圖沿用 `scripts/gen-art.py` 裡同一句風格描述
 
