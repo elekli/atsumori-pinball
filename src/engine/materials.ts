@@ -30,7 +30,7 @@ export const MATERIALS: Record<MaterialId, Material> = {
   cardboard: { name: '瓦楞紙', mu: 0.22, crr: 0.03, e: 0.15 },
   // 出風口的氣墊：底下往上吹，球幾乎浮著滑（像空氣曲棍球桌）
   air: { name: '氣墊', mu: 0.006, crr: 0, e: 0.42 },
-  // 麻繩（貓抓柱）：粗糙、軟
+  // 麻繩：粗糙、軟
   sisal: { name: '麻繩', mu: 0.35, crr: 0.02, e: 0.25 },
   // 橡膠圈：柱子、彈弓
   rubber: { name: '橡膠', mu: 0.5, crr: 0.01, e: 0.6 },

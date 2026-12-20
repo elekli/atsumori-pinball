@@ -63,7 +63,7 @@ body {
     var(--sumi);
   transition: opacity 0.45s ease;
 }
-/* 兩張檯面卡：手機上下疊、寬螢幕左右並排 */
+/* 多張檯面卡：手機上下疊、寬螢幕左右並排；只有一張時見 :only-child */
 .title-tables {
   display: flex;
   flex-direction: column;
@@ -92,13 +92,15 @@ body {
 }
 /* 只有一張檯面時不畫卡框，回到單一標題的樣子 */
 .table-tile:only-child {
+  gap: 18px;
+  padding: 0;
   background: none;
   border-color: transparent;
 }
-.table-tile .title-ja {
+.table-tile:not(:only-child) .title-ja {
   font-size: clamp(2rem, 9vw, 2.8rem);
 }
-.table-tile .title-en {
+.table-tile:not(:only-child) .title-en {
   font-size: clamp(2.4rem, 11vw, 3.2rem);
 }
 .title.gone {
