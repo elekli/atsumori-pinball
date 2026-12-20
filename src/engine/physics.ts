@@ -1,5 +1,6 @@
 import RAPIER from '@dimforge/rapier2d-compat';
 import { BALL_R } from './frame';
+import { MATERIALS, NORMAL_G, type Material } from './materials';
 import type { ElementSpec, GameEvent, V } from './types';
 
 // 單一 Rapier 2D 世界，裝下整張版面所有區塊（各區塊在空間上互不相連，
@@ -12,10 +13,10 @@ export const MAX_SPEED = 620;
 /** 斜坡上「坡度 1」對應的沿坡減速度（cm/s²）：坡度 0.2 的斜坡約減速 120 */
 export const SLOPE_G = 600;
 /**
- * 球與檯面的滑動摩擦減速度（cm/s²，約 μ≈0.075 × 檯面法向重力，再乘上與 GRAVITY 相同的 1.5 倍）。
- * 2D 剛體模擬只有平移，沒有「球在檯面上滾」的那個轉動；見 Physics.roll。
+ * 預設檯面（漆面，μ = 0.075）的滑動摩擦減速度（cm/s²，μ × 檯面法向重力，法向重力已乘上與 GRAVITY 相同的 1.5 倍）。
+ * 2D 剛體模擬只有平移，沒有「球在檯面上滾」的那個轉動；見 Physics.roll。其他材質見 materials.ts。
  */
-export const ROLL_FRICTION = 110;
+export const ROLL_FRICTION = MATERIALS.lacquer.mu * NORMAL_G;
 
 export type Rapier = typeof RAPIER;
 
@@ -52,8 +53,18 @@ export interface LayerRT {
   /** 高台高度（地面 0；斜坡看 ramp.heights） */
   z: number;
   ramp?: RampRT;
-  /** 高台外框（世界座標）：球掉出外框就落回地面 */
+  /** 高台外框（世界座標）：球掉出外框就落到底下那一層 */
   outline?: V[];
+  /** 這一層沒有材質區時的檯面材質 */
+  floor: Material;
+}
+
+/** 材質區（世界座標） */
+interface SurfaceRT {
+  layer: string; // layer key
+  points: V[];
+  box: [number, number, number, number];
+  material: Material;
 }
 
 function inside(poly: V[], p: V): boolean {
@@ -205,6 +216,8 @@ export class Physics {
   byHandle = new Map<number, ElementRT>();
   /** 會對球施力的機關：漩渦、氣流 */
   fields: ElementRT[] = [];
+  /** 檯面材質區（依加入順序，後面的優先） */
+  surfaces: SurfaceRT[] = [];
   input = { left: false, right: false };
   time = 0;
   layers = new Map<string, LayerRT>();
@@ -240,17 +253,17 @@ export class Physics {
 
   addZone(zone: string, origin: V, specs: ElementSpec[]): void {
     // 先登記每一層，機關才知道自己的碰撞分組
-    const add = (id: string, kind: LayerRT['kind'], z: number): LayerRT => {
+    const add = (id: string, kind: LayerRT['kind'], z: number, floor = MATERIALS.lacquer): LayerRT => {
       const index = [...this.layers.values()].filter((l) => l.zone === zone).length;
       if (index > 15) throw new Error(`zone ${zone}: too many layers`);
-      const l: LayerRT = { key: `${zone}:${id}`, zone, id, index, kind, z };
+      const l: LayerRT = { key: `${zone}:${id}`, zone, id, index, kind, z, floor };
       this.layers.set(l.key, l);
       return l;
     };
     const ground = add('ground', 'ground', 0);
     if (!this.ballLayer) this.setBallLayer(ground);
     for (const s of specs) {
-      if (s.kind === 'deck') add(s.id, 'deck', s.z).outline = s.outline.map((p) => W(origin, p));
+      if (s.kind === 'deck') add(s.id, 'deck', s.z, MATERIALS[s.material ?? 'lacquer']).outline = s.outline.map((p) => W(origin, p));
       if (s.kind === 'ramp') {
         const path = s.path.map((p) => W(origin, p));
         const cum = cumulative(path);
@@ -308,12 +321,12 @@ export class Physics {
         const pts = spec.points.map((p) => W(origin, p));
         if (spec.closed) pts.push(pts[0]);
         const arr = new Float32Array(pts.flat());
-        this.fixed(RAPIER.ColliderDesc.polyline(arr), el, spec.restitution ?? 0.42);
+        this.fixed(RAPIER.ColliderDesc.polyline(arr), el, spec.restitution ?? MATERIALS[spec.material ?? 'lacquer'].e);
         break;
       }
       case 'post': {
         const [x, y] = W(origin, spec.at);
-        this.fixed(RAPIER.ColliderDesc.ball(spec.r).setTranslation(x, y), el, spec.restitution ?? 0.6);
+        this.fixed(RAPIER.ColliderDesc.ball(spec.r).setTranslation(x, y), el, spec.restitution ?? MATERIALS[spec.material ?? 'rubber'].e);
         break;
       }
       case 'bumper': {
@@ -483,6 +496,18 @@ export class Physics {
         }
         break;
       }
+      case 'surface': {
+        const pts = spec.points.map((p) => W(origin, p));
+        const xs = pts.map((p) => p[0]);
+        const ys = pts.map((p) => p[1]);
+        this.surfaces.push({
+          layer: this.layerOf(zone, spec.layer).key,
+          points: pts,
+          box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)],
+          material: MATERIALS[spec.material],
+        });
+        break;
+      }
       case 'deck':
       case 'lamp':
         break;
@@ -562,22 +587,51 @@ export class Physics {
    */
   private applyRolling(): void {
     if (!this.ball.isDynamic()) return;
+    const m = this.floorMaterial();
     const v = this.ball.linvel();
     const sx = v.x - this.roll[0];
     const sy = v.y - this.roll[1];
     const slip = Math.hypot(sx, sy);
-    const a = ROLL_FRICTION * DT;
+    const a = m.mu * NORMAL_G * DT;
+    let vx: number;
+    let vy: number;
     if (slip <= a * 3.5) {
-      const rx = (5 * v.x + 2 * this.roll[0]) / 7;
-      const ry = (5 * v.y + 2 * this.roll[1]) / 7;
-      this.roll = [rx, ry];
-      this.ball.setLinvel({ x: rx, y: ry }, true);
-      return;
+      vx = (5 * v.x + 2 * this.roll[0]) / 7;
+      vy = (5 * v.y + 2 * this.roll[1]) / 7;
+      this.roll = [vx, vy];
+    } else {
+      const nx = sx / slip;
+      const ny = sy / slip;
+      vx = v.x - nx * a;
+      vy = v.y - ny * a;
+      this.roll = [this.roll[0] + nx * a * 2.5, this.roll[1] + ny * a * 2.5];
     }
-    const nx = sx / slip;
-    const ny = sy / slip;
-    this.ball.setLinvel({ x: v.x - nx * a, y: v.y - ny * a }, true);
-    this.roll = [this.roll[0] + nx * a * 2.5, this.roll[1] + ny * a * 2.5];
+    // 滾動阻力：地毯的毛、紙板的凹陷把滾動中的球慢慢煞住（平移與滾動一起減）
+    if (m.crr > 0) {
+      const rr = m.crr * NORMAL_G * DT;
+      const s = Math.hypot(vx, vy);
+      const k = s > rr ? (s - rr) / s : 0;
+      vx *= k;
+      vy *= k;
+      const rs = Math.hypot(this.roll[0], this.roll[1]);
+      const kr = rs > rr ? (rs - rr) / rs : 0;
+      this.roll = [this.roll[0] * kr, this.roll[1] * kr];
+    }
+    this.ball.setLinvel({ x: vx, y: vy }, true);
+  }
+
+  /** 球底下的檯面材質：所在層上最後加入、包含球心的材質區，沒有就是這一層的預設 */
+  floorMaterial(): Material {
+    const l = this.ballLayer;
+    if (!l) return MATERIALS.lacquer;
+    const p = this.ballPos();
+    for (let i = this.surfaces.length - 1; i >= 0; i--) {
+      const s = this.surfaces[i];
+      if (s.layer !== l.key) continue;
+      if (p[0] < s.box[0] || p[0] > s.box[2] || p[1] < s.box[1] || p[1] > s.box[3]) continue;
+      if (inside(s.points, p)) return s.material;
+    }
+    return l.floor;
   }
 
   /**
@@ -667,7 +721,7 @@ export class Physics {
         }
       }
       if (l.outline && !inside(l.outline, p)) {
-        this.setBallLayer(this.layerOf(l.zone));
+        this.setBallLayer(this.layerBelow(l, p));
         return;
       }
     }
@@ -686,6 +740,16 @@ export class Physics {
         return;
       }
     }
+  }
+
+  /** 從高台 l 掉出去時落到哪一層：底下比它低、外框包含 p 的高台中最高的那座；都沒有就是地面 */
+  layerBelow(l: LayerRT, p: V): LayerRT {
+    let best = this.layerOf(l.zone);
+    for (const c of this.layers.values()) {
+      if (c.zone !== l.zone || c.kind !== 'deck' || c.z >= l.z || c.z <= best.z) continue;
+      if (c.outline && inside(c.outline, p)) best = c;
+    }
+    return best;
   }
 
   /** 釋放 Rapier 世界（導覽模擬用完即丟的世界要呼叫） */

@@ -2,6 +2,8 @@
 // 有自己的機關（elements）、打把（flippers）、出球方式與規則。
 // 座標單位為公分，y 軸朝檯面上方（遠離玩家）。區塊內座標以區塊底部中心為原點。
 
+import type { MaterialId } from './materials';
+
 export type V = [number, number];
 
 export type LampState = 'off' | 'on' | 'blink';
@@ -13,8 +15,9 @@ export type LampState = 'off' | 'on' | 'blink';
 export type ElementSpec = ElementKinds & { layer?: string };
 
 type ElementKinds =
-  | { kind: 'wall'; id?: string; points: V[]; closed?: boolean; restitution?: number; visible?: boolean }
-  | { kind: 'post'; id?: string; at: V; r: number; restitution?: number }
+  /** 牆、柱：`material` 決定彈性係數（預設漆面牆、橡膠柱）；`restitution` 直接指定時優先 */
+  | { kind: 'wall'; id?: string; points: V[]; closed?: boolean; restitution?: number; material?: MaterialId; visible?: boolean }
+  | { kind: 'post'; id?: string; at: V; r: number; restitution?: number; material?: MaterialId }
   | {
       kind: 'flipper';
       id: string;
@@ -107,7 +110,12 @@ type ElementKinds =
       to?: string;
     }
   /** 高台：抬高的一塊小檯面，自成一層；外框牆要另外用 layer=deck 的 wall 畫（方便留開口） */
-  | { kind: 'deck'; id: string; outline: V[]; z: number; color?: string };
+  | { kind: 'deck'; id: string; outline: V[]; z: number; color?: string; /** 高台的檯面材質，預設漆面 */ material?: MaterialId }
+  /**
+   * 檯面材質區：多邊形範圍內的地板換成另一種材質（摩擦、滾動阻力不同），例如地毯、瓦楞紙、出風口的氣墊。
+   * 疊在一起時後面的優先。
+   */
+  | { kind: 'surface'; id: string; points: V[]; material: MaterialId };
 
 export type ServeSpec =
   | { kind: 'plunger'; plunger: string }
@@ -123,7 +131,8 @@ export type GameEvent =
   | { type: 'spin'; id: string; turns: number }
   | { type: 'saucer'; id: string }
   | { type: 'hole'; id: string }
-  | { type: 'flip'; side: 'left' | 'right' };
+  | { type: 'flip'; side: 'left' | 'right' }
+  | { type: 'serve' }; // 出球（進發射道或開球）
 
 export interface NarrationCard {
   /** 立繪（public/portraits/ 下的檔名，不含副檔名） */
@@ -163,6 +172,8 @@ export interface ZoneApi {
   /** 播放音效 */
   sound(kind: string): void;
   ending(id: string): void;
+  /** 畫面上方的區塊名稱改成 text（例如一天裡的時段）；null 恢復區塊名 */
+  setLabel(text: string | null): void;
 }
 
 export interface ZoneDef {
@@ -196,8 +207,8 @@ export interface ArtSpec {
   /** 圖載入前與圖層之間露出的底色 */
   base: string;
   layers: { src: string; rect?: [number, number, number, number]; fade?: [number, number] }[];
-  /** 霞帶：y 是中心線（cm） */
-  mist?: { y: number; color: string; seed?: number }[];
+  /** 接縫帶：y 是中心線（cm）。kasumi＝すやり霞（預設），stitch＝一條毛線縫線帶 */
+  mist?: { y: number; color: string; seed?: number; kind?: 'kasumi' | 'stitch' }[];
 }
 
 export interface AreaDef {
@@ -238,10 +249,38 @@ export interface RailDef {
   via: [number, number, number][];
 }
 
+/** 版面的整體風格：機櫃、牆與飾邊的材質色、UI 的 CSS 主題 */
+export interface TableTheme {
+  /** 加在 <body> 上的 class（src/style.css 依它換字型與配色） */
+  css: string;
+  /** 場景背景色 */
+  background: string;
+  /** 機櫃貼圖（public/ 下，可無縫重複）與載入前的底色 */
+  cabinet: { src: string; color: string; tile: number };
+  /** 牆（漆）、飾邊與金屬件、橡膠、彈弓 */
+  mats: { wall: string; trim: string; rubber: string; sling: string };
+  /** 漩渦水面貼圖（public/ 下） */
+  vortex?: string;
+}
+
 export interface TableDef {
   id: string;
   title: string;
   subtitle: string;
+  /** 標題畫面上斜壓的英文字（例如 Pinball） */
+  titleEn: string;
+  theme: TableTheme;
+  /** 結局 id → 排行榜上的短標籤 */
+  endingLabels: Record<string, string>;
+  /** 三球都失去時的卡片 */
+  gameOver: NarrationCard;
+  /**
+   * 得分制版面：三球用完就結束，依 flags 決定登錄排行榜的結局 id（例如走到一天裡的哪個時段）。
+   * 沒有這個的版面在失去三球時顯示 gameOver 卡、從同一區塊重來。
+   */
+  scoreAttack?(flags: Record<string, unknown>): string;
+  /** 開局先預載的立繪 */
+  portraits: string[];
   zones: ZoneDef[];
   start: string;
   rails: RailDef[];

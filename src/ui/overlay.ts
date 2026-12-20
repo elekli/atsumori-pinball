@@ -153,6 +153,12 @@ export class Overlay {
         fig.append(img);
         if (card.quote) fig.append(el('div', 'cartouche', card.quote));
         wrap.append(fig);
+        // 立繪還沒生成（或載入失敗）就退回純文字卡，不留破圖框
+        img.addEventListener('error', () => {
+          fig.remove();
+          wrap.classList.remove('has-portrait');
+          if (card.quote) paper.prepend(el('div', 'quote-v', card.quote));
+        });
       }
       const paper = el('div', 'paper');
       if (card.quote && !card.portrait) paper.append(el('div', 'quote-v', card.quote));

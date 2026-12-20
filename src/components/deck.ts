@@ -1,3 +1,4 @@
+import type { MaterialId } from '../engine/materials';
 import type { ElementSpec, V } from '../engine/types';
 import { onLayer } from './util';
 
@@ -6,6 +7,8 @@ export interface DeckOptions {
   outline: V[];
   z: number;
   color?: string;
+  /** 高台檯面的材質（預設漆面） */
+  material?: MaterialId;
   /** 高台外框牆（每條是一段折線；留開口給斜坡進出） */
   walls: V[][];
   /** 高台上的其他機關（自動設成這一層） */
@@ -20,7 +23,7 @@ export interface DeckOptions {
 export function deck(o: DeckOptions): ElementSpec[] {
   const els: ElementSpec[] = [];
   if (o.entry) els.push({ kind: 'ramp', ...o.entry, to: o.id });
-  els.push({ kind: 'deck', id: o.id, outline: o.outline, z: o.z, ...(o.color ? { color: o.color } : {}) });
+  els.push({ kind: 'deck', id: o.id, outline: o.outline, z: o.z, ...(o.color ? { color: o.color } : {}), ...(o.material ? { material: o.material } : {}) });
   els.push(...onLayer(o.id, [...o.walls.map((points): ElementSpec => ({ kind: 'wall', points })), ...(o.parts ?? [])]));
   if (o.exit) els.push({ kind: 'ramp', ...o.exit, from: o.id });
   return els;

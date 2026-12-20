@@ -9,6 +9,7 @@ import { ramp } from './ramp';
 import { saucer } from './saucer';
 import { spinner } from './spinner';
 import { post, sling, wall } from './structure';
+import { surface } from './surface';
 import { target } from './target';
 import { wind } from './wind';
 
@@ -29,6 +30,7 @@ export const PARTS: { [K in Exclude<Kind, 'flipper' | 'drain'>]: PartBuilder<K> 
   spinner,
   ramp,
   deck,
+  surface,
 };
 
 export { flipperMesh } from './flipper';

@@ -43,6 +43,10 @@ describe('leaderboard rules', () => {
     expect(validate({ name: 'a', score: 1.5, ending: 'rensho' }).ok).toBe(false);
     expect(validate({ name: 'a', score: 1e12, ending: 'rensho' }).ok).toBe(false);
     expect(validate({ name: 'a', score: 100, ending: 'win' }).ok).toBe(false);
+    // 每張檯面只收自己的結局
+    expect(validate({ name: 'a', score: 100, ending: 'rensho', table: 'atsumori' }).ok).toBe(true);
+    expect(validate({ name: 'a', score: 100, ending: 'rensho', table: 'nope' }).ok).toBe(false);
+    expect(validate({ name: 'a', score: 100, ending: 'rensho', table: 'toString' }).ok).toBe(false);
   });
   it('keeps ties in arrival order and caps the list', () => {
     const e = (score: number, id: string): Entry => ({ name: id, score, ending: 'flee', at: '', id });
@@ -56,6 +60,17 @@ describe('leaderboard rules', () => {
 });
 
 describe('leaderboard handler', () => {
+  it('keeps one board per table; requests without a table use the 敦盛 board (key top)', async () => {
+    const store = memStore();
+    const opts = { salt: 's', now: 1_000_000 };
+    expect((await handle(post({ name: '熊谷', score: 5000, ending: 'rensho' }), store, '1', opts)).status).toBe(200);
+    expect((await handle(post({ name: '敦盛', score: 7000, ending: 'flee', table: 'atsumori' }), store, '2', opts)).status).toBe(200);
+    const top = async (q: string) => ((await (await handle(new Request(`https://x/api/scores${q}`), store, '3', opts)).json()).top as Entry[]).map((e) => e.name);
+    expect(await top('')).toEqual(['敦盛', '熊谷']);
+    expect(await top('?table=atsumori')).toEqual(['敦盛', '熊谷']);
+    expect([...store.data.keys()].filter((k) => k.startsWith('top'))).toEqual(['top']);
+    expect((await handle(new Request('https://x/api/scores?table=nope'), store, '3', opts)).status).toBe(400);
+  });
   it('still records when the store gives no etag (netlify dev emulator)', async () => {
     const store = memStore();
     store.getMetadata = async () => null;

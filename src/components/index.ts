@@ -9,4 +9,4 @@ export { subway, launcherHole, vortex, windField, type SubwayOptions, type Launc
 export { rolloverLanes, type RolloverLanesOptions } from './lanes';
 export { miniFlipper, type MiniFlipperOptions } from './flippers';
 export { deck, type DeckOptions } from './deck';
-export { onLayer, mirrorX, mirrorFacing } from './util';
+export { onLayer, mirrorX, mirrorFacing, mirrorSpecs } from './util';

@@ -59,6 +59,7 @@ export const SPOT_TIME = 0.3;
 
 const SCORES: Record<GameEvent['type'], number> = {
   hit: 500,
+  serve: 0,
   drop: 300,
   bank: 2000,
   bumper: 100,
@@ -79,6 +80,8 @@ export class Game {
   balls: number;
   lamps = new Map<string, LampState>(); // key zone:id
   flags: Record<string, unknown> = {};
+  /** 畫面上方顯示的名稱（區塊規則可改，例如時段）；null 用區塊名 */
+  label: string | null = null;
   rail: Rail3 | null = null;
   /** 達成目標的特寫（慢動作中） */
   spot: Spotlight | null = null;
@@ -159,6 +162,7 @@ export class Game {
   async enterZone(id: string): Promise<void> {
     const z = this.zones.get(id)!;
     this.zone = z;
+    this.label = null;
     this.zoneStartScore = this.score;
     for (const e of this.physics.elements) {
       if (e.zone !== id) continue;
@@ -207,6 +211,7 @@ export class Game {
       this.physics.release(this.toWorld(z, z.serve.at), z.serve.vel, this.physics.layerOf(z.id, z.serve.layer));
       this.mode = 'free';
     }
+    this.dispatch(z, { type: 'serve' });
   }
 
   restartZone(): void {
@@ -509,7 +514,8 @@ export class Game {
       this.mode = 'gone';
       this.physics.hold([this.physics.ballPos()[0], -500]);
       this.ended = true;
-      this.hooks.gameOver(this.zone.id);
+      if (this.table.scoreAttack) this.hooks.ending(this.table.scoreAttack(this.flags), this.score);
+      else this.hooks.gameOver(this.zone.id);
       return;
     }
     this.hooks.toast(`失球，剩 ${this.balls} 球`);
@@ -603,6 +609,9 @@ export class Game {
         game.ended = true;
         game.mode = 'gone';
         game.hooks.ending(id, game.score);
+      },
+      setLabel: (text) => {
+        game.label = text;
       },
     };
   }

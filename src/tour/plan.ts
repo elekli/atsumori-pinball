@@ -62,7 +62,7 @@ export function planShot(zone: ZoneDef, shot: Shot, seconds = 3): ShotPlan {
     const ids: string[] = [];
     for (const h of p.step()) {
       const ev = h.ev;
-      if (ev.type === 'flip') continue;
+      if (ev.type === 'flip' || ev.type === 'serve') continue;
       ids.push('id' in ev ? ev.id : ev.bank);
     }
     // 進到斜坡或高台也算一個「目標」（target 可以是斜坡／高台的 id）

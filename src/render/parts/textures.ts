@@ -130,8 +130,8 @@ export function arrowTexture(color: string): THREE.CanvasTexture {
   });
 }
 
-/** 漩渦水面：生成的鳴門渦圖（public/art/uzu.webp）裁成圓、邊緣淡出；載入前是程序畫的螺旋 */
-export function vortexTexture(): THREE.CanvasTexture {
+/** 漩渦水面：版面主題的漩渦圖（例如 art/uzu.webp）裁成圓、邊緣淡出；沒有圖或載入前是程序畫的螺旋 */
+export function vortexTexture(src?: string): THREE.CanvasTexture {
   const t = canvasTex(512, (g, s) => {
     const c = s / 2;
     const grad = g.createRadialGradient(c, c, 12, c, c, c);
@@ -154,7 +154,8 @@ export function vortexTexture(): THREE.CanvasTexture {
       g.stroke();
     }
   });
-  const img = publicImage('art/uzu.webp');
+  if (!src) return t;
+  const img = publicImage(src);
   whenLoaded(img, () => {
     const cv = t.image as HTMLCanvasElement;
     const g = cv.getContext('2d')!;
@@ -171,5 +172,52 @@ export function vortexTexture(): THREE.CanvasTexture {
     g.globalCompositeOperation = 'source-over';
     t.needsUpdate = true;
   });
+  return t;
+}
+
+const materialTex = new Map<string, THREE.CanvasTexture>();
+/**
+ * 材質區的可重複貼圖（每 cm 一格的 UV 下，一張貼圖蓋 8 cm 見方）：
+ * 地毯是絨毛點、瓦楞紙是一道道楞、氣墊是出風口的格柵。漆面與木地板不畫（底圖就是）。
+ */
+export function materialTexture(material: string): THREE.CanvasTexture | null {
+  if (material === 'lacquer' || material === 'beech') return null;
+  let t = materialTex.get(material);
+  if (t) return t;
+  t = canvasTex(128, (g, s) => {
+    if (material === 'carpet') {
+      g.fillStyle = '#c8665a';
+      g.fillRect(0, 0, s, s);
+      // 絨毛：可重現的亂數點，兩種深淺
+      let seed = 7;
+      const r = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+      for (let i = 0; i < 900; i++) {
+        g.fillStyle = r() < 0.5 ? 'rgba(255,214,190,0.35)' : 'rgba(90,30,30,0.3)';
+        g.fillRect(r() * s, r() * s, 1.6, 1.6);
+      }
+    } else if (material === 'cardboard') {
+      g.fillStyle = '#c99c68';
+      g.fillRect(0, 0, s, s);
+      for (let y = 0; y < s; y += 8) {
+        const grad = g.createLinearGradient(0, y, 0, y + 8);
+        grad.addColorStop(0, 'rgba(90,55,25,0.35)');
+        grad.addColorStop(0.5, 'rgba(255,230,190,0.25)');
+        grad.addColorStop(1, 'rgba(90,55,25,0.35)');
+        g.fillStyle = grad;
+        g.fillRect(0, y, s, 8);
+      }
+    } else if (material === 'air') {
+      g.fillStyle = '#3a4048';
+      g.fillRect(0, 0, s, s);
+      g.fillStyle = '#0d1014';
+      for (let y = 6; y < s; y += 16) for (let x = 6; x < s; x += 32) g.fillRect(x, y, 22, 5);
+    } else {
+      g.fillStyle = '#a08a6a';
+      g.fillRect(0, 0, s, s);
+    }
+  });
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(1 / 8, 1 / 8);
+  materialTex.set(material, t);
   return t;
 }

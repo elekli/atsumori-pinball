@@ -8,8 +8,23 @@ export const SHOW = 20;
 export const NAME_MAX = 12;
 /** 單局分數上限：目前規則下一局打到結局約 10 萬分上下，留足空間但擋掉明顯的假分數 */
 export const SCORE_MAX = 5_000_000;
-export const ENDINGS = ['rensho', 'flee', 'punish', 'hide'] as const;
-export type EndingId = (typeof ENDINGS)[number];
+/** 每個版面一張榜：版面 id → 可登錄的結局 */
+export const BOARDS = {
+  atsumori: ['rensho', 'flee', 'punish', 'hide'],
+} as const satisfies Record<string, readonly string[]>;
+export type BoardId = keyof typeof BOARDS;
+export type EndingId = (typeof BOARDS)[BoardId][number];
+/** 沒帶 table 的請求（舊版前端）算敦盛 */
+export const DEFAULT_BOARD: BoardId = 'atsumori';
+
+export function isBoard(t: unknown): t is BoardId {
+  return typeof t === 'string' && Object.hasOwn(BOARDS, t);
+}
+
+/** Blobs 的 key：敦盛沿用最早的 `top`，其他版面 `top-<id>` */
+export function boardKey(table: BoardId): string {
+  return table === DEFAULT_BOARD ? 'top' : `top-${table}`;
+}
 
 export interface Entry {
   name: string;
@@ -24,6 +39,7 @@ export interface Submission {
   name: string;
   score: number;
   ending: string;
+  table?: string;
 }
 
 /** 控制字元、零寬空白、方向控制字元（保留 ZWJ，組合 emoji 要用） */
@@ -38,15 +54,19 @@ export function cleanName(raw: unknown): string | null {
   return chars.slice(0, NAME_MAX).join('');
 }
 
-export function validate(body: unknown): { ok: true; value: Submission & { ending: EndingId } } | { ok: false; error: string } {
+export function validate(
+  body: unknown,
+): { ok: true; value: { name: string; score: number; ending: EndingId; table: BoardId } } | { ok: false; error: string } {
   if (!body || typeof body !== 'object') return { ok: false, error: 'bad body' };
   const b = body as Record<string, unknown>;
   const name = cleanName(b.name);
   if (!name) return { ok: false, error: 'bad name' };
   const score = b.score;
   if (typeof score !== 'number' || !Number.isInteger(score) || score < 0 || score > SCORE_MAX) return { ok: false, error: 'bad score' };
-  if (typeof b.ending !== 'string' || !(ENDINGS as readonly string[]).includes(b.ending)) return { ok: false, error: 'bad ending' };
-  return { ok: true, value: { name, score, ending: b.ending as EndingId } };
+  const table = b.table ?? DEFAULT_BOARD;
+  if (!isBoard(table)) return { ok: false, error: 'bad table' };
+  if (typeof b.ending !== 'string' || !(BOARDS[table] as readonly string[]).includes(b.ending)) return { ok: false, error: 'bad ending' };
+  return { ok: true, value: { name, score, ending: b.ending as EndingId, table } };
 }
 
 /** 依分數高到低、同分先到者在前 */

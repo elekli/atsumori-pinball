@@ -1,7 +1,7 @@
 import { getStore } from '@netlify/blobs';
 import { handle, type BoardStore } from '../../src/leaderboard/server';
 
-// 跨玩家排行榜：GET 取前 20 名，POST {name, score, ending} 登錄。資料放 Netlify Blobs。
+// 跨玩家排行榜：GET ?table= 取該版面前 20 名，POST {name, score, ending, table} 登錄。資料放 Netlify Blobs。
 
 export default async (req: Request, context: { ip?: string; deploy?: { context?: string } }) => {
   // 只有正式站寫正式榜；draft／預覽部署另用一個 store，測試分數不會混進去

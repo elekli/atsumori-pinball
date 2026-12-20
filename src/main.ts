@@ -3,37 +3,74 @@ import { Game } from './engine/game';
 import { initRapier } from './engine/physics';
 import { TableView } from './render/scene';
 import { atsumoriTable } from './tables/atsumori';
+import type { TableDef } from './engine/types';
 import { Sfx } from './ui/audio';
 import { Overlay, preloadPortraits } from './ui/overlay';
 import { playTour } from './tour/player';
-import { recordScore, showBoard } from './ui/leaderboard';
+import { recordScore, showBoard, type Board } from './ui/leaderboard';
 
-/** 標題畫面：載入完成後出現「開始」「排行榜」；按「開始」後 resolve（同時解鎖音效） */
-function titleScreen(root: HTMLElement, sfx: Sfx): Promise<void> {
+const TABLES: TableDef[] = [atsumoriTable];
+
+const boardOf = (t: TableDef): Board => ({ table: t.id, title: t.title, labels: t.endingLabels });
+
+/** 標題畫面的一張檯面卡：標題、副題、「開始」「排行榜」 */
+function tableTile(t: TableDef, root: HTMLElement, pick: (t: TableDef) => void): HTMLElement {
+  const tile = document.createElement('section');
+  tile.className = `table-tile ${t.theme.css}`;
+  tile.setAttribute('aria-label', t.title);
+  const mark = document.createElement('div');
+  mark.className = 'title-mark';
+  const h = document.createElement('h1');
+  h.className = 'title-ja';
+  h.textContent = t.title;
+  const en = document.createElement('div');
+  en.className = 'title-en';
+  en.lang = 'en';
+  en.textContent = t.titleEn;
+  mark.append(h, en);
+  const sub = document.createElement('p');
+  sub.className = 'title-sub';
+  sub.textContent = t.subtitle;
+  const actions = document.createElement('div');
+  actions.className = 'title-actions';
+  const start = document.createElement('button');
+  start.type = 'button';
+  start.className = 'card-btn title-start';
+  start.textContent = '開始';
+  start.addEventListener('click', () => pick(t), { once: true });
+  const board = document.createElement('button');
+  board.type = 'button';
+  board.className = 'title-board';
+  board.textContent = '排行榜';
+  board.addEventListener('click', () => void showBoard(root, boardOf(t)));
+  actions.append(start, board);
+  tile.append(mark, sub, actions);
+  return tile;
+}
+
+/** 標題畫面：選一張檯面；按「開始」後 resolve（同時解鎖音效） */
+function titleScreen(root: HTMLElement, sfx: Sfx): Promise<TableDef> {
   const title = document.getElementById('title')!;
-  title.classList.remove('loading');
-  const start = title.querySelector<HTMLButtonElement>('.title-start')!;
-  const board = title.querySelector<HTMLButtonElement>('.title-board')!;
-  board.addEventListener('click', () => void showBoard(root));
-  setTimeout(() => start.focus({ preventScroll: true }), 100);
+  const list = title.querySelector<HTMLElement>('.title-tables')!;
   return new Promise((resolve) => {
-    start.addEventListener(
-      'click',
-      () => {
-        sfx.unlock();
-        title.classList.add('gone');
-        setTimeout(() => title.remove(), 500);
-        resolve();
-      },
-      { once: true },
-    );
+    let picked = false;
+    const pick = (t: TableDef) => {
+      if (picked) return;
+      picked = true;
+      sfx.unlock();
+      title.classList.add('gone');
+      setTimeout(() => title.remove(), 500);
+      resolve(t);
+    };
+    list.replaceChildren(...TABLES.map((t) => tableTile(t, root, pick)));
+    title.classList.remove('loading');
+    setTimeout(() => list.querySelector<HTMLButtonElement>('.title-start')?.focus({ preventScroll: true }), 100);
   });
 }
 
 async function boot() {
   const root = document.getElementById('app')!;
   const canvas = document.getElementById('view') as HTMLCanvasElement;
-  const overlay = new Overlay(root);
   const sfx = new Sfx();
 
   await Promise.all([
@@ -48,8 +85,21 @@ async function boot() {
     ]),
   ]);
 
-  const table = atsumoriTable;
-  preloadPortraits(['atsumori', 'allies', 'flute', 'rensho', 'flee', 'punish', 'hide']);
+  // ?table=<id> 直接進某張檯面（驗收用，可再加 ?zone=）；否則在標題畫面選
+  const params = new URLSearchParams(location.search);
+  const direct = TABLES.find((t) => t.id === params.get('table')) ?? (params.get('zone') ? TABLES[0] : undefined);
+  const jump = params.get('zone');
+  let table: TableDef;
+  if (direct) {
+    document.getElementById('title')?.remove();
+    table = direct;
+  } else {
+    table = await titleScreen(root, sfx);
+  }
+  document.body.classList.add(table.theme.css);
+  document.title = table.title;
+  const overlay = new Overlay(root);
+  preloadPortraits(table.portraits);
 
   const tourKey = (zoneId: string) => `pinball:tour:${table.id}:${zoneId}`;
   const seen = (zoneId: string): boolean => {
@@ -79,12 +129,12 @@ async function boot() {
       const e = table.endings.find((x) => x.id === id)!;
       void overlay
         .card(e.card, `得分 ${score.toLocaleString('en-US')}`)
-        .then(() => recordScore(root, score, id))
+        .then(() => recordScore(root, boardOf(table), score, id))
         .then(() => location.reload());
     },
     gameOver: () => {
       void overlay
-        .card({ title: '力盡き', body: ['三球皆失。從這一段重新來過。'], button: '重來此段' })
+        .card(table.gameOver)
         .then(() => game.restartZone());
     },
   });
@@ -178,7 +228,7 @@ async function boot() {
       pause: canPause() || game.userPaused,
       paused: game.userPaused,
     });
-    overlay.update(game.score, game.balls, table.balls, game.zone.name, game.mode === 'plunger', game.plungerCharge);
+    overlay.update(game.score, game.balls, table.balls, game.label ?? game.zone.name, game.mode === 'plunger', game.plungerCharge);
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
@@ -186,14 +236,8 @@ async function boot() {
   (window as unknown as { __pinball: unknown }).__pinball = { game, view, overlay };
   overlay.showHint(true);
   // ?zone=B|C|D 直接跳到某區塊（驗收用）
-  const jump = new URLSearchParams(location.search).get('zone');
-  if (jump && game.zones.has(jump)) {
-    document.getElementById('title')?.remove();
-    await game.enterZone(jump);
-  } else {
-    await titleScreen(root, sfx);
-    await game.start();
-  }
+  if (jump && game.zones.has(jump)) await game.enterZone(jump);
+  else await game.start();
 }
 
 void boot();

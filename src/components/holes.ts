@@ -46,9 +46,11 @@ export interface WindFieldOptions {
   force: V;
   gust: number;
   closed?: boolean;
+  /** 吹在哪一層（斜坡、高台的 id），預設地面 */
+  layer?: string;
 }
 
 /** 氣流：範圍內的球受平均風力 + 陣風；`closed` 時無風 */
 export function windField(o: WindFieldOptions): ElementSpec {
-  return { kind: 'wind', id: o.id, rect: o.rect, force: o.force, gust: o.gust, ...(o.closed ? { closed: true } : {}) };
+  return { kind: 'wind', id: o.id, rect: o.rect, force: o.force, gust: o.gust, ...(o.closed ? { closed: true } : {}), ...(o.layer ? { layer: o.layer } : {}) };
 }

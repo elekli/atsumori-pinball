@@ -1,7 +1,8 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { Game, SLOWMO, SPOT_TIME } from '../src/engine/game';
 import { initRapier } from '../src/engine/physics';
-import { atsumoriTable, pushStreak } from '../src/tables/atsumori';
+import { pushStreak } from '../src/engine/streak';
+import { atsumoriTable } from '../src/tables/atsumori';
 
 beforeAll(async () => { await initRapier(); });
 

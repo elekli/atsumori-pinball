@@ -6,6 +6,8 @@ export interface BumperNestOptions {
   at: V[];
   r: number;
   sprite?: string;
+  /** 每顆各自的 sprite（與 at 同序），優先於 sprite */
+  sprites?: string[];
   /** 每顆打中時的音（與 at 同序），省略用預設 bumper 音 */
   sounds?: string[];
   layer?: string;
@@ -21,7 +23,7 @@ export function bumperNest(o: BumperNestOptions): ElementSpec[] {
     id: `${o.prefix}${i + 1}`,
     at,
     r: o.r,
-    ...(o.sprite ? { sprite: o.sprite } : {}),
+    ...(o.sprites?.[i] ? { sprite: o.sprites[i] } : o.sprite ? { sprite: o.sprite } : {}),
     ...(o.sounds?.[i] ? { sound: o.sounds[i] } : {}),
     ...(o.layer ? { layer: o.layer } : {}),
   }));

@@ -6,3 +6,4 @@ dist
 .DS_Store
 .netlify/
 deno.lock
+__pycache__/

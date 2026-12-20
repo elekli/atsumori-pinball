@@ -110,12 +110,7 @@ export class TableView {
   overview: Rect;
   zoneRects = new Map<string, Rect>();
   elByKey = new Map<string, ElementRT>();
-  private mats: Mats = {
-    lacquer: new THREE.MeshStandardMaterial({ color: '#1a1210', roughness: 0.28, metalness: 0.1 }),
-    gold: new THREE.MeshStandardMaterial({ color: '#d4a548', roughness: 0.3, metalness: 0.85 }),
-    rubber: new THREE.MeshStandardMaterial({ color: '#f1ebe0', roughness: 0.6 }),
-    vermilion: new THREE.MeshStandardMaterial({ color: '#b3342a', roughness: 0.35, metalness: 0.05 }),
-  };
+  private mats: Mats;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -126,7 +121,14 @@ export class TableView {
     this.renderer.toneMapping = CONTRAST_PATCHED ? THREE.CustomToneMapping : THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.scene.background = new THREE.Color('#15100c');
+    const theme = game.table.theme;
+    this.mats = {
+      lacquer: new THREE.MeshStandardMaterial({ color: theme.mats.wall, roughness: 0.28, metalness: 0.1 }),
+      gold: new THREE.MeshStandardMaterial({ color: theme.mats.trim, roughness: 0.3, metalness: 0.85 }),
+      rubber: new THREE.MeshStandardMaterial({ color: theme.mats.rubber, roughness: 0.6 }),
+      vermilion: new THREE.MeshStandardMaterial({ color: theme.mats.sling, roughness: 0.35, metalness: 0.05 }),
+    };
+    this.scene.background = new THREE.Color(theme.background);
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
     this.scene.environmentIntensity = 0.55;
@@ -188,19 +190,19 @@ export class TableView {
     this.camera.updateProjectionMatrix();
   }
 
-  /** 機櫃：蒔繪漆木（public/art/cabinet.webp，可無縫重複） */
+  /** 機櫃：版面主題的貼圖（可無縫重複） */
   private buildCabinet(): void {
     const [x0, y0, x1, y1] = this.overview;
     const w = x1 - x0 + 40;
     const h = y1 - y0 + 40;
-    const mat = new THREE.MeshStandardMaterial({ color: '#2a1a12', roughness: 0.45, metalness: 0.1 });
-    const img = publicImage('art/cabinet.webp');
+    const cab = this.game.table.theme.cabinet;
+    const mat = new THREE.MeshStandardMaterial({ color: cab.color, roughness: 0.45, metalness: 0.1 });
+    const img = publicImage(cab.src);
     whenLoaded(img, () => {
       const t = new THREE.Texture(img);
       t.colorSpace = THREE.SRGBColorSpace;
       t.wrapS = t.wrapT = THREE.RepeatWrapping;
-      // 一格約 36 cm
-      t.repeat.set(w / 36, h / 36);
+      t.repeat.set(w / cab.tile, h / cab.tile);
       t.needsUpdate = true;
       mat.map = t;
       mat.color.set('#ffffff');
@@ -323,7 +325,7 @@ export class TableView {
   }
 
   private buildRails(): void {
-    const gold = new THREE.MeshStandardMaterial({ color: '#d4a548', roughness: 0.25, metalness: 0.9 });
+    const gold = new THREE.MeshStandardMaterial({ color: this.game.table.theme.mats.trim, roughness: 0.25, metalness: 0.9 });
     for (const r of this.game.table.rails) {
       const from = this.game.zones.get(r.from)!;
       const to = this.game.zones.get(r.to)!;
@@ -505,10 +507,21 @@ export class TableView {
     this.lamps.push({ key, mat, insert, halo });
   }
 
+  private visZ = 0;
+  private fallV = 0;
+
   render(dt: number): void {
     const g = this.game;
     const t = performance.now() / 1000;
-    const [bx, by, bz] = g.ball3();
+    const [bx, by, bz0] = g.ball3();
+    // 從高台邊緣掉下去：物理上換層是瞬間的，畫面上讓球依重力落下（只影響高度，不影響物理）
+    let bz = bz0;
+    // 掉層（高度一下子少了 1 cm 以上）才畫成自由落體；沿斜坡往下滾每幀只少幾公釐，照實際高度畫
+    if (g.mode === 'free' && (this.fallV > 0 ? bz0 < this.visZ : bz0 < this.visZ - 1)) {
+      this.fallV += 980 * dt;
+      bz = Math.max(bz0, this.visZ - this.fallV * dt);
+    } else this.fallV = 0;
+    this.visZ = bz;
     this.ball.position.set(bx, by, bz);
     this.ball.visible = g.mode !== 'gone';
     // 影子落在球底下那一層的檯面上；球在洞裡（檯面以下）就沒有影子

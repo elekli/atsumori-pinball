@@ -102,6 +102,34 @@ function mist(g: G, [x0, , x1]: Rect, y: number, color: string, seed: number): v
   }
 }
 
+/** 縫線帶：一條毛線粗的軟帶 + 兩排虛線針腳，蓋住兩張圖的接縫（呼嚕版面） */
+function stitch(g: G, [x0, , x1]: Rect, y: number, color: string, seed: number): void {
+  const r = rand(seed);
+  const band = g.createLinearGradient(0, y - 3, 0, y + 3);
+  band.addColorStop(0, 'rgba(0,0,0,0)');
+  band.addColorStop(0.5, color);
+  band.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = band;
+  g.fillRect(x0, y - 3, x1 - x0, 6);
+  // 毛線：一條略為起伏的粗線
+  g.beginPath();
+  const ph = r() * 6;
+  for (let x = x0; x <= x1; x += 0.5) g.lineTo(x, y + Math.sin(x * 0.35 + ph) * 0.35);
+  g.lineWidth = 0.9;
+  g.strokeStyle = color;
+  g.stroke();
+  g.setLineDash([1.2, 0.9]);
+  g.lineWidth = 0.18;
+  g.strokeStyle = 'rgba(60,40,40,0.45)';
+  for (const dy of [-1.6, 1.6]) {
+    g.beginPath();
+    g.moveTo(x0, y + dy);
+    g.lineTo(x1, y + dy);
+    g.stroke();
+  }
+  g.setLineDash([]);
+}
+
 /** 畫檯面圖；還沒載入的圖層先跳過（`artTexture` 在載入後重畫） */
 export function paintArt(g: G, spec: ArtSpec, bounds: Rect): void {
   const [x0, y0, x1, y1] = bounds;
@@ -111,7 +139,7 @@ export function paintArt(g: G, spec: ArtSpec, bounds: Rect): void {
     const img = publicImage(l.src);
     if (loaded(img)) drawLayer(g, img, l.rect ?? bounds, l.fade);
   }
-  spec.mist?.forEach((m, i) => mist(g, bounds, m.y, m.color, m.seed ?? 17 + i * 31));
+  spec.mist?.forEach((m, i) => (m.kind === 'stitch' ? stitch : mist)(g, bounds, m.y, m.color, m.seed ?? 17 + i * 31));
 }
 
 /**

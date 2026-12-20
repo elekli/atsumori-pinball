@@ -2,19 +2,8 @@ import type { TableDef, ZoneApi, ZoneDef } from '../../engine/types';
 import { ZONE_BOUNDS, zoneA, zoneB, zoneC, zoneD } from './geometry';
 import { artA, artB, artC, artD, deckOki, deckSanmon, deckYami } from './art';
 import { CARDS, ENDINGS } from './story';
+import { pushStreak, STREAK_GOAL, TALLY_GOAL, type Streak } from '../../engine/streak';
 
-// 抉擇用的連擊判定：只看「連續」打中同一靶，打到另一靶就從那一靶的 1 重新算。
-export interface Streak {
-  side: string | null;
-  count: number;
-}
-
-export function pushStreak(s: Streak, side: string): Streak {
-  return s.side === side ? { side, count: s.count + 1 } : { side, count: 1 };
-}
-
-export const STREAK_GOAL = 3;
-export const TALLY_GOAL = 3;
 
 const zA: ZoneDef = {
   id: 'A',
@@ -417,6 +406,17 @@ export const atsumoriTable: TableDef = {
   id: 'atsumori',
   title: '敦盛最期',
   subtitle: '平家物語 卷第九',
+  titleEn: 'Pinball',
+  theme: {
+    css: 'theme-atsumori',
+    background: '#15100c',
+    cabinet: { src: 'art/cabinet.webp', color: '#2a1a12', tile: 36 },
+    mats: { wall: '#1a1210', trim: '#d4a548', rubber: '#f1ebe0', sling: '#b3342a' },
+    vortex: 'art/uzu.webp',
+  },
+  endingLabels: { rensho: '蓮生', flee: '出奔', punish: '軍法', hide: '首なき功名' },
+  gameOver: { title: '力盡き', body: ['三球皆失。從這一段重新來過。'], button: '重來此段' },
+  portraits: ['atsumori', 'allies', 'flute', 'rensho', 'flee', 'punish', 'hide'],
   zones: [zA, zB, zC, zD],
   start: 'A',
   balls: 3,

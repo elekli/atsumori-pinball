@@ -10,7 +10,7 @@ export const hole: PartBuilder<'hole'> = (el, s, ctx) => {
   const [x, y] = ctx.P(s.at);
   const pit = new THREE.Mesh(new THREE.CircleGeometry(s.r, 32), new THREE.MeshBasicMaterial({ color: '#050302' }));
   pit.position.set(x, y, 0.03);
-  const rimMat = new THREE.MeshStandardMaterial({ color: '#d4a548', roughness: 0.3, metalness: 0.85, emissive: new THREE.Color('#ffd27a'), emissiveIntensity: 0 });
+  const rimMat = new THREE.MeshStandardMaterial({ color: ctx.mats.gold.color, roughness: 0.3, metalness: 0.85, emissive: new THREE.Color('#ffd27a'), emissiveIntensity: 0 });
   const rim = new THREE.Mesh(new THREE.TorusGeometry(s.r, 0.24, 8, 32), rimMat);
   rim.position.set(x, y, 0.12);
   ctx.root.add(pit, rim);
@@ -26,7 +26,7 @@ export const hole: PartBuilder<'hole'> = (el, s, ctx) => {
   let swirl: THREE.Mesh | undefined;
   let swirlMat: THREE.MeshBasicMaterial | undefined;
   if (s.vortex) {
-    swirlMat = new THREE.MeshBasicMaterial({ map: vortexTexture(), transparent: true, depthWrite: false, opacity: 0.3 });
+    swirlMat = new THREE.MeshBasicMaterial({ map: vortexTexture(ctx.game.table.theme.vortex), transparent: true, depthWrite: false, opacity: 0.3 });
     swirl = new THREE.Mesh(new THREE.CircleGeometry(s.vortex.r, 48), swirlMat);
     swirl.position.set(x, y, 0.02);
     ctx.root.add(swirl);
@@ -47,8 +47,8 @@ export const hole: PartBuilder<'hole'> = (el, s, ctx) => {
       lid.visible = !open;
       k += ((open ? 1 : 0) - k) * Math.min(1, dt * 3);
       if (swirl && swirlMat) {
-        // 漩渦順時針轉（和物理的 swirl 同向）
-        swirl.rotation.z -= dt * (0.4 + k * 5);
+        // 和物理的 swirl 同向（正值順時針）
+        swirl.rotation.z -= Math.sign(s.vortex!.swirl) * dt * (0.4 + k * 5);
         swirlMat.opacity = 0.3 + k * 0.65;
       }
     },

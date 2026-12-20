@@ -11,3 +11,47 @@ export const mirrorFacing = (deg: number): number => 180 - deg;
 export function onLayer(layer: string, els: ElementSpec[]): ElementSpec[] {
   return els.map((e) => ({ ...e, layer }));
 }
+
+const mx = (p: V): V => mirrorX(p);
+
+/**
+ * 整組機關左右鏡像（x → -x）：拿一組驗證過的配置換到另一邊用。
+ * 打把換邊（id 不變，按鍵跟著換邊）；不處理 plunger 與 sling（標準外框本身就對稱，不要鏡像它）。
+ */
+export function mirrorSpecs(els: ElementSpec[]): ElementSpec[] {
+  return els.map((e): ElementSpec => {
+    switch (e.kind) {
+      case 'wall':
+        return { ...e, points: e.points.map(mx) };
+      case 'post':
+      case 'bumper':
+        return { ...e, at: mx(e.at) };
+      case 'flipper':
+        return { ...e, side: e.side === 'left' ? 'right' : 'left', pivot: mx(e.pivot) };
+      case 'target':
+      case 'drop':
+      case 'spinner':
+        return { ...e, at: mx(e.at), facing: mirrorFacing(e.facing) };
+      case 'rollover':
+      case 'lamp':
+        return { ...e, at: mx(e.at), ...(e.arrow !== undefined ? { arrow: mirrorFacing(e.arrow) } : {}) };
+      case 'saucer':
+        return { ...e, at: mx(e.at), eject: mx(e.eject) };
+      case 'hole':
+        return { ...e, at: mx(e.at), exit: { ...e.exit, at: mx(e.exit.at), vel: mx(e.exit.vel) }, ...(e.vortex ? { vortex: { ...e.vortex, swirl: -e.vortex.swirl } } : {}) };
+      case 'wind':
+        return { ...e, rect: [-e.rect[2], e.rect[1], -e.rect[0], e.rect[3]], force: mx(e.force) };
+      case 'drain':
+        return { ...e, rect: [-e.rect[2], e.rect[1], -e.rect[0], e.rect[3]] };
+      case 'ramp':
+        return { ...e, path: e.path.map(mx) };
+      case 'deck':
+        return { ...e, outline: e.outline.map(mx) };
+      case 'surface':
+        return { ...e, points: e.points.map(mx) };
+      case 'sling':
+      case 'plunger':
+        throw new Error(`mirrorSpecs: ${e.kind} is not mirrored`);
+    }
+  });
+}
