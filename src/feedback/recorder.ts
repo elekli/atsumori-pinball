@@ -36,6 +36,33 @@ export interface Trail {
 /** 球路總長（cm） */
 export const trailLength = (t: Trail): number => t.points.reduce((sum, p, i) => (i && !p.cut ? sum + dist(p.at, t.points[i - 1].at) : sum), 0);
 
+/** 一個事件之後球怎麼走：到下一次按打把、失球或出球為止，最多 2 秒 */
+export interface Follow {
+  path: TrailPoint[];
+  /** 接著碰到的機關 */
+  hits: string[];
+  /** 打把擊球：打出去的方向（度，0 = 右、90 = 正上方）與速度；沒打到球就沒有 */
+  shot?: { angle: number; speed: number };
+}
+
+export function follow(t: Trail, index: number): Follow {
+  const e = t.events[index];
+  const next = t.events.findIndex((x, i) => i > index && (x.type === 'flip' || x.type === 'drain' || x.type === 'serve'));
+  const end = Math.min(e.t + 2, next < 0 ? 0 : t.events[next].t);
+  const all = t.points.filter((p) => p.t >= e.t && p.t <= end);
+  const cut = all.findIndex((p, i) => i > 0 && p.cut);
+  const path = cut < 0 ? all : all.slice(0, cut);
+  const stop = path.length ? path[path.length - 1].t : e.t;
+  const hits = t.events.slice(index + 1, next < 0 ? undefined : next).flatMap((x) => (x.id && x.type !== 'release' && x.t <= stop ? [x.id] : []));
+  if (e.type !== 'flip') return { path, hits };
+  // 打把打中球：0.3 秒內速度突然往上
+  const i = path.findIndex((p, k) => k > 0 && p.t <= e.t + 0.3 && p.speed > e.speed + 60 && p.at[1] > path[k - 1].at[1]);
+  const a = path[i];
+  const b = path[i + 2];
+  if (i < 0 || !b) return { path, hits };
+  return { path, hits, shot: { angle: Math.round((Math.atan2(b.at[1] - a.at[1], b.at[0] - a.at[0]) * 180) / Math.PI), speed: Math.round(a.speed) } };
+}
+
 type Entry<T> = T & { zone: string };
 
 /** 記錄最近的球路與事件，給標註附上「剛剛發生什麼事」 */

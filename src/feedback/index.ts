@@ -1,10 +1,10 @@
 import type { Game } from '../engine/game';
 import type { ElementSpec, TraceEvent, V, ZoneDef } from '../engine/types';
 import type { TableView } from '../render/scene';
-import { BADGE_R, drawBadge, drawHover, drawNote, drawTicks, drawTrail, type Mapping } from './draw';
+import { BADGE_R, drawBadge, drawHover, drawNode, drawNote, drawTicks, drawTrail, type Mapping } from './draw';
 import './feedback.css';
 import { Recorder, trailLength } from './recorder';
-import { badgeAt, findSpec, KEEP, kindName, membersOf, partsOf, TAGS, toMarkdown, type Note, type Report, type Scope, type Session } from './report';
+import { badgeAt, findSpec, KEEP, kindName, membersOf, nodeData, nodeName, nodesIn, nodesOf, partsOf, TAGS, toMarkdown, type Note, type Report, type Scope, type Session } from './report';
 import { dist, labelOf, pick, rv, simplify } from './shapes';
 
 // 盤面標註（dev 限定）：暫停後把目前區塊轉成俯視圖，拖機關、畫線、留言，存成給模型看的回饋。
@@ -31,6 +31,17 @@ function button(cls: string, text: string, onClick: () => void): HTMLButtonEleme
   return b;
 }
 
+/** 還沒寫任何東西的留言；選了節點也算空的，要說了什麼才留 */
+const isBlank = (n: Note): boolean => n.kind === 'pin' && !n.text.trim() && !n.tags.length;
+
+function iconButton(label: string, path: string, onClick: () => void): HTMLButtonElement {
+  const b = button('fb-btn fb-icon', '', onClick);
+  b.setAttribute('aria-label', label);
+  b.title = label;
+  b.innerHTML = `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`;
+  return b;
+}
+
 type Gesture =
   | { kind: 'pending'; id: number; start: V; at: V; spec: ElementSpec | null }
   | { kind: 'note'; id: number; note: Note }
@@ -50,6 +61,15 @@ export class Feedback {
   private showTrail = true;
   private active: Note | null = null;
   private hover: ElementSpec | null = null;
+  /** 滑鼠指著的球路節點 */
+  private hoverNode = -1;
+  /** 點到的地方節點和機關重疊：面板上可以改指另一個 */
+  /** 剛點出來、還沒記進歷程的留言 */
+  private fresh: Note | null = null;
+  private overlap: { note: Note; node: number; at: V; target: string } | null = null;
+  /** 每一步之後的全部標註（JSON）；step 是目前在哪一步 */
+  private history: string[] = [];
+  private step = 0;
   private gesture: Gesture = null;
   private pointers = new Map<number, V>();
   /** 畫面中心（區塊座標）與每公分像素 */
@@ -68,6 +88,8 @@ export class Feedback {
     move: button('fb-btn', '拖動', () => this.setTool('move')),
     draw: button('fb-btn', '畫線', () => this.setTool('draw')),
   };
+  private undoBtn = iconButton('復原', 'M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3', () => this.travel(-1));
+  private redoBtn = iconButton('重做', 'm15 14 5-5-5-5M20 9H10a6 6 0 0 0 0 12h3', () => this.travel(1));
   private trailBtn = button('fb-btn', '球路', () => {
     this.showTrail = !this.showTrail;
     this.refresh();
@@ -80,7 +102,9 @@ export class Feedback {
   ) {
     this.rec = new Recorder(game);
     const top = el('div', 'fb-top');
-    top.append(button('fb-btn', '返回', () => this.close()), this.title, button('fb-btn', '全區', () => this.fit()));
+    const steps = el('div', 'fb-steps');
+    steps.append(this.undoBtn, this.redoBtn);
+    top.append(button('fb-btn', '返回', () => this.close()), this.title, steps, button('fb-btn', '全區', () => this.fit()));
     this.bar.append(this.toolBtns.move, this.toolBtns.draw, this.trailBtn, this.sendBtn);
     this.sheet.setAttribute('role', 'dialog');
     this.ui.append(this.canvas, top, this.hint, this.bar, this.sheet);
@@ -94,7 +118,15 @@ export class Feedback {
         if (this.ui.inert) return;
         if (this.sheetOpen) this.closeSheet();
         else this.close();
+        return;
       }
+      const key = e.key.toLowerCase();
+      if (!(e.metaKey || e.ctrlKey) || (key !== 'z' && key !== 'y') || this.ui.inert) return;
+      // 正在打字就讓輸入框自己復原；還沒打字時（面板一開就在輸入框裡）復原的是標註
+      const t = e.target;
+      if (t instanceof HTMLTextAreaElement && t.value !== t.defaultValue) return;
+      e.preventDefault();
+      this.travel(key === 'y' || e.shiftKey ? 1 : -1);
     });
     window.addEventListener('resize', () => {
       if (!this.isOpen) return;
@@ -127,9 +159,12 @@ export class Feedback {
     this.sessions = [];
     this.loadDraft();
     this.startSession();
+    this.resetHistory();
+    this.hover = this.fresh = this.overlap = null;
+    this.hoverNode = -1;
     document.body.classList.add('annotating');
     this.root.append(this.ui);
-    this.title.textContent = `標註：${this.zone.name}`;
+    this.title.textContent = this.zone.name;
     this.closeSheet();
     this.fit();
   }
@@ -187,12 +222,63 @@ export class Feedback {
     try {
       const d = JSON.parse(sessionStorage.getItem(this.draftKey) ?? 'null') as { notes: Note[]; overall: string; sessions: Session[] } | null;
       if (!d?.sessions) return;
-      this.notes = d.notes;
+      this.notes = d.notes.filter((n) => !isBlank(n));
       this.overall = d.overall;
       this.sessions = d.sessions;
     } catch {
       /* 壞掉的草稿就當沒有 */
     }
+  }
+
+  // ---------- 復原／重做 ----------
+  private resetHistory(): void {
+    this.history = [JSON.stringify(this.notes)];
+    this.step = 0;
+  }
+
+  private current(): string {
+    return JSON.stringify(this.notes.filter((n) => !isBlank(n)));
+  }
+
+  /** 做完一步：和上一步不同才記（空的留言不算） */
+  private commit(): void {
+    const now = this.current();
+    if (this.fresh && !isBlank(this.fresh)) this.fresh = null;
+    if (now !== this.history[this.step]) {
+      this.history = [...this.history.slice(0, this.step + 1), now];
+      this.step++;
+    }
+    this.saveDraft();
+    this.refresh();
+  }
+
+  private get freshBlank(): boolean {
+    return !!this.active && this.active === this.fresh && isBlank(this.active);
+  }
+
+  private travel(d: 1 | -1): void {
+    // 拖到一半不動
+    if (this.pointers.size) return;
+    // 剛點出來、還沒寫的留言：復原就是收掉它
+    if (d < 0 && this.freshBlank) {
+      this.closeSheet();
+      return;
+    }
+    const open = this.active ? this.notes.indexOf(this.active) : -1;
+    this.commit();
+    const to = this.step + d;
+    if (to < 0 || to >= this.history.length) return;
+    const count = this.notes.length;
+    const over = this.overlap ? this.notes.indexOf(this.overlap.note) : -1;
+    this.active = null;
+    this.closeSheet();
+    this.step = to;
+    this.notes = JSON.parse(this.history[to]) as Note[];
+    if (this.overlap && this.notes.length === count && over >= 0) this.overlap.note = this.notes[over];
+    this.saveDraft();
+    // 改的是同一則（範圍、標籤、文字）就把面板開著，看得到變回什麼
+    if (open >= 0 && this.notes.length === count) this.showNote(this.notes[open]);
+    else this.refresh();
   }
 
   // ---------- 座標 ----------
@@ -239,9 +325,11 @@ export class Feedback {
     c.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       if (e.button !== 0) return;
+      // 正在選節點又點到節點：面板先留著，放開才知道是加選還是要拖動、縮放
+      const more = !this.pointers.size && this.picking && this.nodeAt(pos(e), e.pointerType) >= 0;
       // 換一則之前先收起上一則（失焦也收起手機鍵盤）
       // 盤面先不還原：手指要對到眼前看到的位置
-      if (this.sheetOpen) this.closeSheet(false);
+      if (this.sheetOpen && !more) this.closeSheet(false);
       c.setPointerCapture(e.pointerId);
       const s = pos(e);
       this.pointers.set(e.pointerId, s);
@@ -263,7 +351,8 @@ export class Feedback {
       const g = this.gesture;
       if (!this.pointers.has(e.pointerId)) {
         if (e.pointerType === 'mouse') {
-          this.hover = pick(this.zone.elements, this.toBoard(s), 6 / this.cam.scale);
+          this.hoverNode = this.nodeAt(s, e.pointerType);
+          this.hover = this.hoverNode >= 0 ? null : pick(this.zone.elements, this.toBoard(s), 6 / this.cam.scale);
           this.refresh();
         }
         return;
@@ -307,7 +396,7 @@ export class Feedback {
       if (e.pointerType !== 'mouse') this.hover = null;
       if (cancelled) {
         if (g.kind === 'note') this.drop(g.note);
-      } else if (g.kind === 'pending') this.tap(g.start, g.at, g.spec);
+      } else if (g.kind === 'pending') this.tap(g.start, g.at, g.spec, this.nodeAt(g.start, e.pointerType));
       else if (g.kind === 'note') this.finish(g.note);
       this.refresh();
     };
@@ -327,6 +416,7 @@ export class Feedback {
   }
 
   private beginDrag(g: Extract<Gesture, { kind: 'pending' }>): Gesture {
+    if (this.sheetOpen) this.closeSheet(false);
     if (this.tool === 'move' && !g.spec) return { kind: 'pan', id: g.id, last: g.start };
     const base = { text: '', tags: [], session: this.sessions.length - 1 };
     const s = g.spec;
@@ -337,6 +427,7 @@ export class Feedback {
     this.notes.push(note);
     this.active = note;
     this.hover = null;
+    this.hoverNode = -1;
     return { kind: 'note', id: g.id, note };
   }
 
@@ -346,23 +437,66 @@ export class Feedback {
       for (let i = 1; i < n.path.length; i++) len += dist(n.path[i], n.path[i - 1]);
       n.closed = len > 8 && dist(n.path[0], n.path[n.path.length - 1]) < len * 0.2;
       n.path = simplify(n.path, 0.15).map(rv);
+      if (n.closed && this.showTrail) n.nodes = nodesIn(n.path, this.trail);
     } else if (n.kind === 'move') {
       n.grab = rv(n.grab);
       n.delta = rv(n.delta);
     }
-    this.saveDraft();
+    this.commit();
     this.showNote(n);
   }
 
-  private tap(s: V, at: V, spec: ElementSpec | null): void {
+  /** 畫面上 s 附近最近的球路節點，沒有是 -1 */
+  private nodeAt(s: V, pointerType: string): number {
+    if (!this.showTrail) return -1;
+    let best = pointerType === 'mouse' ? 8 : 16;
+    let k = -1;
+    this.trail.events.forEach((e, i) => {
+      const d = dist(this.map.to(e.at), s);
+      if (d <= best) {
+        best = d;
+        k = i;
+      }
+    });
+    return k;
+  }
+
+  /** 正在選節點的留言（只能選同一次標註的球路） */
+  private get picking(): Extract<Note, { kind: 'pin' }> | null {
+    const n = this.active;
+    return n?.kind === 'pin' && n.nodes && n.session === this.sessions.length - 1 ? n : null;
+  }
+
+  /** 節點留言開著時，再點別的節點就加進來，點選過的就拿掉（至少留一個） */
+  private toggleNode(n: Extract<Note, { kind: 'pin' }>, i: number): void {
+    const old = n.nodes ?? [];
+    const next = old.includes(i) ? old.filter((x) => x !== i) : [...old, i].sort((a, b) => a - b);
+    if (!next.length) return;
+    n.nodes = next;
+    n.at = this.trail.events[next[0]].at;
+    this.commit();
+    this.showNote(n);
+  }
+
+  private tap(s: V, at: V, spec: ElementSpec | null, node: number): void {
+    if (this.picking && node >= 0) {
+      this.toggleNode(this.picking, node);
+      return;
+    }
     // 後畫的編號蓋在上面，先比對
     const old = [...this.notes].reverse().find((n) => dist(this.map.to(badgeAt(n)), s) <= BADGE_R + 8);
     if (old) {
       this.showNote(old);
       return;
     }
-    const n: Note = { kind: 'pin', at: rv(at), text: '', tags: [], session: this.sessions.length - 1, ...(spec ? { target: labelOf(spec) } : {}) };
+    const base = { kind: 'pin' as const, text: '', tags: [], session: this.sessions.length - 1 };
+    const n: Note = node >= 0 ? { ...base, at: this.trail.events[node].at, nodes: [node] } : { ...base, at: rv(at), ...(spec ? { target: labelOf(spec) } : {}) };
     this.notes.push(n);
+    this.fresh = n;
+    // 節點是碰到某個機關時記的（球心在機關外緣），想說的可能是那個機關
+    const id = node >= 0 ? this.trail.events[node].id : undefined;
+    const part = spec ?? (id ? findSpec(this.zone.elements, id) : undefined);
+    this.overlap = node >= 0 && part ? { note: n, node, at: rv(at), target: labelOf(part) } : null;
     this.showNote(n);
   }
 
@@ -403,21 +537,22 @@ export class Feedback {
     this.sheet.replaceChildren();
     this.bar.classList.remove('hide');
     // 空的留言沒有意義；拖動與筆畫本身就是內容
-    if (n?.kind === 'pin' && !n.text.trim() && !n.tags.length) this.drop(n);
-    this.saveDraft();
-    this.refresh();
+    if (n && isBlank(n)) this.drop(n);
+    this.commit();
   }
 
   private textarea(value: string, placeholder: string, label: string, onInput: (v: string) => void): HTMLTextAreaElement {
     const t = el('textarea', 'fb-text');
-    t.value = value;
+    t.defaultValue = value;
     t.placeholder = placeholder;
     t.rows = 3;
     t.setAttribute('aria-label', label);
     t.addEventListener('input', () => {
       onInput(t.value);
       this.saveDraft();
+      this.refresh();
     });
+    t.addEventListener('change', () => this.commit());
     return t;
   }
 
@@ -425,7 +560,9 @@ export class Feedback {
     this.active = n;
     const spec = n.kind !== 'draw' && n.target ? findSpec(this.zone.elements, n.target) : undefined;
     const no = this.notes.indexOf(n) + 1;
-    const what = n.kind === 'draw' ? kindName(n) : `${n.kind === 'move' ? '拖動 ' : ''}${n.target ?? '這個位置'}`;
+    const trail = this.sessions[n.session].trail;
+    const nodes = nodesOf(n);
+    const what = n.kind === 'draw' ? kindName(n) : n.kind === 'pin' && nodes.length ? '球路節點' : `${n.kind === 'move' ? '拖動 ' : ''}${n.target ?? '這個位置'}`;
     const head = el('div', 'fb-head');
     head.append(
       el('h2', 'fb-h', `${no}. ${what}`),
@@ -435,6 +572,26 @@ export class Feedback {
       }),
     );
     const parts: HTMLElement[] = [head];
+    if (nodes.length) {
+      const names = nodes.map((i) => nodeName(trail.events[i])).join('、');
+      parts.push(el('p', 'fb-nodes', n.kind === 'draw' ? `圈到 ${nodes.length} 個球路節點：${names}` : `${names}。再點其他節點可以一起選，再點一次取消。`));
+    }
+    const o = this.overlap;
+    if (n.kind === 'pin' && o?.note === n) {
+      parts.push(
+        this.chips('指的是', [['node', '球路節點'], ['part', `機關 ${o.target}`]], (v) => (v === 'node') === !!n.nodes, (v) => {
+          if ((v === 'node') === !!n.nodes) return;
+          if (v === 'node') {
+            delete n.target;
+            Object.assign(n, { nodes: [o.node], at: this.trail.events[o.node].at });
+          } else {
+            delete n.nodes;
+            Object.assign(n, { target: o.target, at: o.at });
+          }
+          this.showNote(n);
+        }),
+      );
+    }
     if (n.kind === 'move' && spec) {
       const members = membersOf(this.zone.elements, spec).length;
       const scopes: [Scope, string][] = [];
@@ -472,8 +629,7 @@ export class Feedback {
       const b = button(`fb-chip${v === KEEP ? ' keep' : ''}`, name, () => {
         toggle(v);
         sync();
-        this.saveDraft();
-        this.refresh();
+        this.commit();
       });
       return [v, b] as const;
     });
@@ -515,6 +671,7 @@ export class Feedback {
         const dir = await this.post();
         this.notes = [];
         this.overall = '';
+        this.resetHistory();
         this.saveDraft();
         this.showSent(dir);
       } catch (e) {
@@ -554,7 +711,7 @@ export class Feedback {
       notes: this.notes,
       sessions: this.sessions,
     };
-    const notes = this.notes.map((n) => ({ ...n, parts: partsOf(this.zone.elements, n) }));
+    const notes = this.notes.map((n) => ({ ...n, parts: partsOf(this.zone.elements, n), nodes: nodeData(n, this.sessions[n.session].trail) }));
     const res = await fetch('/__feedback', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -579,7 +736,7 @@ export class Feedback {
 
   // ---------- 畫面 ----------
   private drawNotes(g: CanvasRenderingContext2D, m: Mapping): void {
-    for (const n of this.notes) drawNote(g, m, this.zone.elements, n);
+    for (const n of this.notes) drawNote(g, m, this.zone.elements, n, this.sessions[n.session].trail);
     this.notes.forEach((n, i) => drawBadge(g, m, n, String(i + 1), n === this.active));
   }
 
@@ -598,13 +755,17 @@ export class Feedback {
     const m = this.map;
     if (this.showTrail) drawTrail(g, m, this.trail);
     if (this.hover) drawHover(g, m, this.hover);
+    if (this.hoverNode >= 0) drawNode(g, m, this.trail, this.hoverNode, '#ffffff');
     this.drawNotes(g, m);
 
     for (const t of ['move', 'draw'] as const) this.toolBtns[t].setAttribute('aria-pressed', String(this.tool === t));
     this.trailBtn.setAttribute('aria-pressed', String(this.showTrail));
     this.trailBtn.disabled = !this.trail.points.length;
     this.sendBtn.textContent = this.notes.length ? `送出（${this.notes.length}）` : '送出';
-    this.hint.textContent = this.hover ? labelOf(this.hover) : this.tool === 'move' ? '拖機關＝搬動・拖斜坡＝拉彎・點一下＝留言' : '畫線＝球路或形狀・畫圈＝圈選・點一下＝留言';
+    const dirty = this.current() !== this.history[this.step];
+    this.undoBtn.disabled = this.step === 0 && !dirty && !this.freshBlank;
+    this.redoBtn.disabled = dirty || this.step >= this.history.length - 1;
+    this.hint.textContent = this.hoverNode >= 0 ? nodeName(this.trail.events[this.hoverNode]) : this.hover ? labelOf(this.hover) : this.tool === 'move' ? '拖機關＝搬動・拖斜坡＝拉彎・點機關或球路節點＝留言' : '畫線＝球路或形狀・畫圈＝圈選機關與節點・點一下＝留言';
     this.hint.classList.toggle('hide', this.sheetOpen);
   }
 }

@@ -2,8 +2,8 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { Game } from '../src/engine/game';
 import { initRapier } from '../src/engine/physics';
 import type { V } from '../src/engine/types';
-import { Recorder, TRAIL_SECONDS } from '../src/feedback/recorder';
-import { findSpec, KEEP, membersOf, toMarkdown, type Note, type Report } from '../src/feedback/report';
+import { follow, Recorder, TRAIL_SECONDS, type Trail } from '../src/feedback/recorder';
+import { findSpec, KEEP, membersOf, nodeData, nodesIn, toMarkdown, type Note, type Report } from '../src/feedback/report';
 import { bend, labelOf, pick, touched } from '../src/feedback/shapes';
 import { atsumoriTable } from '../src/tables/atsumori';
 
@@ -70,6 +70,42 @@ describe('report', () => {
     expect(md).toContain('拉彎斜坡 `umi`');
     expect(md).toMatch(/依序經過：.*`w1`/);
     expect(md).toContain(`### 4. 留言　【${KEEP}】`);
+  });
+});
+
+describe('ball path nodes', () => {
+  const p = (t: number, x: number, y: number, speed: number) => ({ t, at: [x, y] as V, speed, layer: 'ground' });
+  // 左打把打出去、碰到兩個機關，接著右打把空揮
+  const trail: Trail = {
+    points: [p(-3, 0, 12, 20), p(-2.95, 0, 12, 20), p(-2.9, 0, 15, 200), p(-2.85, 1, 20, 200), p(-2.8, 5, 19, 200), p(-2.5, 0, 40, 150), p(-1, 0, 12, 30), p(-0.9, 0, 11, 30), p(-0.8, 0, 10, 30), p(-0.7, 0, 9, 30)],
+    events: [
+      { ...p(-3, 0, 12, 20), type: 'flip', id: 'left' },
+      { ...p(-2.7, 0, 30, 180), type: 'release', id: 'left' },
+      { ...p(-2.6, 0, 38, 170), type: 'spin', id: 'spinA' },
+      { ...p(-2.5, 0, 40, 150), type: 'bumper', id: 'b1' },
+      { ...p(-1, 0, 12, 30), type: 'flip', id: 'right' },
+    ],
+  };
+  it('tells where a flip sent the ball and what it reached, up to the next flip', () => {
+    const f = follow(trail, 0);
+    expect(f.hits).toEqual(['spinA', 'b1']);
+    expect(f.shot).toEqual({ angle: 39, speed: 200 });
+    expect(f.path[f.path.length - 1].t).toBe(-1);
+    expect(follow(trail, 4).hits).toEqual([]);
+    expect(follow(trail, 4).shot).toBeUndefined();
+  });
+  it('takes the picked nodes, or the ones inside a circle, from the session of the note', () => {
+    const base = { session: 1, tags: [], text: '都一樣' };
+    const pin: Note = { ...base, kind: 'pin', at: [0, 12], nodes: [0, 4] };
+    const path: V[] = [[-5, 35], [5, 35], [5, 45], [-5, 45]];
+    expect(nodesIn(path, trail)).toEqual([2, 3]);
+    const ring: Note = { ...base, kind: 'draw', closed: true, path, nodes: nodesIn(path, trail) };
+    expect(nodeData(pin, trail).map((e) => e.t)).toEqual([-3, -1]);
+    const empty = { version: 'old', trail: { points: [], events: [] } };
+    const md = toMarkdown({ table: 'atsumori', zone: 'A', zoneName: zoneA.name, overall: '', notes: [pin, ring], sessions: [empty, { version: 'abc', trail }] }, zoneA);
+    expect(md).toContain('選到 2 個球路節點');
+    expect(md).toContain('-3.0s flip `left`，球在 (0, 12)，打出 39°、200 cm/s，接著碰到 `spinA` → `b1`');
+    expect(md).toContain('-1.0s flip `right`，球在 (0, 12)，沒打到球');
   });
 });
 

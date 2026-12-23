@@ -1,6 +1,6 @@
 import type { ElementSpec, V } from '../engine/types';
-import type { Trail } from './recorder';
-import { badgeAt, findSpec, ghostOf, KEEP, membersOf, type Note } from './report';
+import { follow, type Trail } from './recorder';
+import { badgeAt, findSpec, ghostOf, KEEP, membersOf, nodesOf, type Note } from './report';
 import { shapeOf, type Shape } from './shapes';
 
 // 把標註畫在俯視圖上：編輯畫面與存檔的 board.png 共用。
@@ -113,15 +113,30 @@ export function drawTrail(g: CanvasRenderingContext2D, m: Mapping, trail: Trail)
   }
 }
 
+/** 選到的球路節點：圈起來，並描出它之後的球路 */
+export function drawNode(g: CanvasRenderingContext2D, m: Mapping, trail: Trail, index: number, color: string): void {
+  const { path } = follow(trail, index);
+  g.lineCap = g.lineJoin = 'round';
+  if (path.length > 1) {
+    trace(g, m, { line: path.map((p) => p.at), closed: false, pad: 0 });
+    stroke(g, color, 3);
+  }
+  const [x, y] = m.to(trail.events[index].at);
+  g.beginPath();
+  g.arc(x, y, 8, 0, Math.PI * 2);
+  stroke(g, color, 2.5);
+}
+
 export function drawHover(g: CanvasRenderingContext2D, m: Mapping, spec: ElementSpec): void {
   g.globalAlpha = 0.8;
   drawShape(g, m, shapeOf(spec), '#ffffff');
   g.globalAlpha = 1;
 }
 
-export function drawNote(g: CanvasRenderingContext2D, m: Mapping, specs: ElementSpec[], n: Note): void {
+export function drawNote(g: CanvasRenderingContext2D, m: Mapping, specs: ElementSpec[], n: Note, trail: Trail): void {
   const color = n.tags.includes(KEEP) ? GREEN : INK;
   g.lineCap = g.lineJoin = 'round';
+  for (const i of nodesOf(n)) drawNode(g, m, trail, i, color);
   if (n.kind === 'draw') drawPath(g, m, n.path, n.closed, color);
   else {
     const s = n.target ? findSpec(specs, n.target) : undefined;
