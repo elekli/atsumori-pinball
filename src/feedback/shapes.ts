@@ -92,14 +92,15 @@ export function labelOf(s: ElementSpec): string {
 /** 看不見、指了也沒意義的 */
 const HIDDEN = (s: ElementSpec): boolean => s.kind === 'drain' || (s.kind === 'wall' && s.visible === false);
 /** 越大片的越後選：手指同時碰到小機關與它底下的高台時，要的是小機關 */
-const RANK: Partial<Record<ElementSpec['kind'], number>> = { ramp: 0.5, sling: 0.5, plunger: 0.5, wall: 0.8, deck: 2, surface: 3, wind: 3.5 };
+const RANK: Partial<Record<ElementSpec['kind'], number>> = { ramp: 0.5, sling: 0.5, plunger: 0.5, wall: 0.8, deck: 2, surface: 3 };
 
 /** 點 p 附近（tol cm 內）最像要指的機關 */
 export function pick(specs: ElementSpec[], p: V, tol: number): ElementSpec | null {
   let best: ElementSpec | null = null;
   let score = Infinity;
   for (const s of specs) {
-    if (HIDDEN(s)) continue;
+    // 氣流蓋住整片檯面又看不見：不給點，畫線經過時才列出
+    if (HIDDEN(s) || s.kind === 'wind') continue;
     const d = specDist(s, p);
     if (d > tol) continue;
     const k = d + (RANK[s.kind] ?? 0);

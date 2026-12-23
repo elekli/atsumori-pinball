@@ -1,10 +1,10 @@
 import type { Game } from '../engine/game';
-import type { ElementSpec, GameEvent, V, ZoneDef } from '../engine/types';
+import type { ElementSpec, TraceEvent, V, ZoneDef } from '../engine/types';
 import type { TableView } from '../render/scene';
 import { BADGE_R, drawBadge, drawHover, drawNote, drawTicks, drawTrail, type Mapping } from './draw';
 import './feedback.css';
-import { Recorder, trailLength, type Trail } from './recorder';
-import { badgeAt, findSpec, KEEP, membersOf, TAGS, toMarkdown, type Note, type Report, type Scope } from './report';
+import { Recorder, trailLength } from './recorder';
+import { badgeAt, findSpec, KEEP, kindName, membersOf, partsOf, TAGS, toMarkdown, type Note, type Report, type Scope, type Session } from './report';
 import { dist, labelOf, pick, rv, simplify } from './shapes';
 
 // 盤面標註（dev 限定）：暫停後把目前區塊轉成俯視圖，拖機關、畫線、留言，存成給模型看的回饋。
@@ -42,7 +42,8 @@ export class Feedback {
   isOpen = false;
   private rec: Recorder;
   private zone!: ZoneDef;
-  private trail: Trail = { points: [], events: [] };
+  /** 最後一個是這次；前面的是草稿裡舊標註當時的 */
+  private sessions: Session[] = [];
   private notes: Note[] = [];
   private overall = '';
   private tool: Tool = 'move';
@@ -88,11 +89,19 @@ export class Feedback {
       if (!this.isOpen) return;
       if (e.key === 'Escape') {
         e.preventDefault();
+        // 別讓遊戲的 Esc（繼續）也收到
+        e.stopImmediatePropagation();
+        if (this.ui.inert) return;
         if (this.sheetOpen) this.closeSheet();
         else this.close();
       }
     });
-    window.addEventListener('resize', () => this.isOpen && this.fit());
+    window.addEventListener('resize', () => {
+      if (!this.isOpen) return;
+      // 開著面板時多半是手機鍵盤改了視窗高度：不要動到鏡頭
+      if (this.sheetOpen) this.refresh();
+      else this.fit();
+    });
     // 手機鍵盤彈出時把面板頂上去
     const vv = window.visualViewport;
     const lift = () => this.ui.style.setProperty('--kb', `${vv ? Math.max(0, window.innerHeight - vv.height - vv.offsetTop) : 0}px`);
@@ -101,7 +110,7 @@ export class Feedback {
   }
 
   // ---------- 遊戲那邊呼叫的 ----------
-  trace(ev: GameEvent | { type: 'drain' }): void {
+  trace(ev: TraceEvent): void {
     this.rec.event(ev);
   }
 
@@ -112,16 +121,41 @@ export class Feedback {
   open(): void {
     this.isOpen = true;
     this.zone = this.game.zone;
-    this.trail = this.rec.snapshot();
     this.notes = [];
     this.overall = '';
     this.active = null;
+    this.sessions = [];
     this.loadDraft();
+    this.startSession();
     document.body.classList.add('annotating');
     this.root.append(this.ui);
     this.title.textContent = `標註：${this.zone.name}`;
     this.closeSheet();
     this.fit();
+  }
+
+  private get trail(): Session['trail'] {
+    return this.sessions[this.sessions.length - 1].trail;
+  }
+
+  private startSession(): void {
+    // 只留還有標註的舊紀錄
+    const used = this.sessions.filter((_, k) => this.notes.some((n) => n.session === k));
+    for (const n of this.notes) n.session = used.indexOf(this.sessions[n.session]);
+    this.sessions = used;
+    const trail = this.rec.snapshot();
+    // 頁面剛重新載入、還沒打出像樣的球路：接著上次的標
+    if (used.length && trailLength(trail) < 30) return;
+    const s: Session = { version: '未知', trail };
+    this.sessions.push(s);
+    // 送出時檔案可能已經被改過，版本要現在記
+    void fetch('/__feedback')
+      .then((r) => r.json())
+      .then((b: { version?: string }) => {
+        s.version = b.version ?? s.version;
+        this.saveDraft();
+      })
+      .catch(() => {});
   }
 
   /** 回到遊戲（仍在暫停，按「繼續」才開始）；沒送出的標註留著，下次打開還在 */
@@ -142,7 +176,7 @@ export class Feedback {
 
   private saveDraft(): void {
     try {
-      if (this.notes.length || this.overall) sessionStorage.setItem(this.draftKey, JSON.stringify({ notes: this.notes, overall: this.overall, trail: this.trail }));
+      if (this.notes.length || this.overall) sessionStorage.setItem(this.draftKey, JSON.stringify({ notes: this.notes, overall: this.overall, sessions: this.sessions }));
       else sessionStorage.removeItem(this.draftKey);
     } catch {
       /* 私密模式等：沒有草稿而已 */
@@ -151,12 +185,11 @@ export class Feedback {
 
   private loadDraft(): void {
     try {
-      const d = JSON.parse(sessionStorage.getItem(this.draftKey) ?? 'null') as { notes: Note[]; overall: string; trail: Trail } | null;
-      if (!d) return;
+      const d = JSON.parse(sessionStorage.getItem(this.draftKey) ?? 'null') as { notes: Note[]; overall: string; sessions: Session[] } | null;
+      if (!d?.sessions) return;
       this.notes = d.notes;
       this.overall = d.overall;
-      // 頁面剛重新載入、還沒打出像樣的球路時，沿用草稿當時的
-      if (trailLength(this.trail) < 30) this.trail = d.trail;
+      this.sessions = d.sessions;
     } catch {
       /* 壞掉的草稿就當沒有 */
     }
@@ -187,6 +220,8 @@ export class Feedback {
 
   /** 以畫面上的 at 為定點縮放，並平移 by 像素 */
   private zoomPan(at: V, k: number, by: V = [0, 0]): void {
+    // 自己移動過鏡頭就不再還原
+    this.pushedFrom = null;
     const p = this.toBoard(at);
     const scale = Math.min(40, Math.max(2.5, this.cam.scale * k));
     this.cam.scale = scale;
@@ -205,7 +240,8 @@ export class Feedback {
       e.preventDefault();
       if (e.button !== 0) return;
       // 換一則之前先收起上一則（失焦也收起手機鍵盤）
-      if (this.sheetOpen) this.closeSheet();
+      // 盤面先不還原：手指要對到眼前看到的位置
+      if (this.sheetOpen) this.closeSheet(false);
       c.setPointerCapture(e.pointerId);
       const s = pos(e);
       this.pointers.set(e.pointerId, s);
@@ -292,7 +328,7 @@ export class Feedback {
 
   private beginDrag(g: Extract<Gesture, { kind: 'pending' }>): Gesture {
     if (this.tool === 'move' && !g.spec) return { kind: 'pan', id: g.id, last: g.start };
-    const base = { text: '', tags: [] };
+    const base = { text: '', tags: [], session: this.sessions.length - 1 };
     const s = g.spec;
     const note: Note =
       this.tool === 'draw' || !s
@@ -325,7 +361,7 @@ export class Feedback {
       this.showNote(old);
       return;
     }
-    const n: Note = { kind: 'pin', at: rv(at), text: '', tags: [], ...(spec ? { target: labelOf(spec) } : {}) };
+    const n: Note = { kind: 'pin', at: rv(at), text: '', tags: [], session: this.sessions.length - 1, ...(spec ? { target: labelOf(spec) } : {}) };
     this.notes.push(n);
     this.showNote(n);
   }
@@ -355,11 +391,13 @@ export class Feedback {
     this.refresh();
   }
 
-  private closeSheet(): void {
+  private closeSheet(restore = true): void {
     const n = this.active;
     this.active = null;
-    if (this.pushedFrom) this.cam.c = this.pushedFrom;
-    this.pushedFrom = null;
+    if (restore) {
+      if (this.pushedFrom) this.cam.c = this.pushedFrom;
+      this.pushedFrom = null;
+    }
     this.sheet.classList.remove('show');
     // 拿掉內容，輸入框才會失焦、收起手機鍵盤
     this.sheet.replaceChildren();
@@ -387,7 +425,7 @@ export class Feedback {
     this.active = n;
     const spec = n.kind !== 'draw' && n.target ? findSpec(this.zone.elements, n.target) : undefined;
     const no = this.notes.indexOf(n) + 1;
-    const what = n.kind === 'draw' ? (n.closed ? '圈選' : '畫線') : `${n.kind === 'move' ? '拖動 ' : ''}${n.target ?? '這個位置'}`;
+    const what = n.kind === 'draw' ? kindName(n) : `${n.kind === 'move' ? '拖動 ' : ''}${n.target ?? '這個位置'}`;
     const head = el('div', 'fb-head');
     head.append(
       el('h2', 'fb-h', `${no}. ${what}`),
@@ -468,6 +506,8 @@ export class Feedback {
       sync();
     });
     const submit = async () => {
+      // 送出途中鎖住整個畫面：這時加的標註不會被送到
+      this.ui.inert = true;
       send.disabled = true;
       send.textContent = '送出中…';
       err.textContent = '';
@@ -481,6 +521,8 @@ export class Feedback {
         err.textContent = `沒有存成功，標註還在：${e instanceof Error ? e.message : String(e)}`;
         send.textContent = '再試一次';
         sync();
+      } finally {
+        this.ui.inert = false;
       }
     };
     sync();
@@ -510,12 +552,13 @@ export class Feedback {
       zoneName: this.zone.name,
       overall: this.overall,
       notes: this.notes,
-      trail: this.trail,
+      sessions: this.sessions,
     };
+    const notes = this.notes.map((n) => ({ ...n, parts: partsOf(this.zone.elements, n) }));
     const res = await fetch('/__feedback', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ report, markdown: toMarkdown(report, this.zone), image: this.shot() }),
+      body: JSON.stringify({ report: { ...report, notes }, markdown: toMarkdown(report, this.zone), image: this.shot() }),
     });
     const body = (await res.json().catch(() => ({}))) as { dir?: string; error?: string };
     if (!res.ok || !body.dir) throw new Error(body.error ?? `HTTP ${res.status}`);
@@ -525,12 +568,11 @@ export class Feedback {
   /** 整個區塊的俯視圖加上全部標註（和目前的縮放無關） */
   private shot(): string {
     const b = this.zone.bounds;
-    const [ox, oy] = this.zone.origin;
-    const c = this.view.snapshot([ox + b[0], oy + b[1], ox + b[2], oy + b[3]], SHOT_PPC);
+    const c = this.view.snapshot([...this.game.toWorld(this.zone, [b[0], b[1]]), ...this.game.toWorld(this.zone, [b[2], b[3]])], SHOT_PPC);
     const g = c.getContext('2d')!;
     const m: Mapping = { scale: SHOT_PPC, to: (p) => [(p[0] - b[0]) * SHOT_PPC, (b[3] - p[1]) * SHOT_PPC] };
     drawTicks(g, m, b);
-    drawTrail(g, m, this.trail);
+    for (const s of this.sessions) drawTrail(g, m, s.trail);
     this.drawNotes(g, m);
     return c.toDataURL('image/png');
   }
@@ -544,8 +586,7 @@ export class Feedback {
   private refresh(): void {
     if (!this.isOpen) return;
     const [W, H] = [window.innerWidth, window.innerHeight];
-    const o = this.zone.origin;
-    this.view.topDown = { center: [o[0] + this.cam.c[0], o[1] + this.cam.c[1]], scale: this.cam.scale };
+    this.view.topDown = { center: this.game.toWorld(this.zone, this.cam.c), scale: this.cam.scale };
     const ratio = Math.min(window.devicePixelRatio, 2);
     if (this.canvas.width !== Math.round(W * ratio) || this.canvas.height !== Math.round(H * ratio)) {
       this.canvas.width = Math.round(W * ratio);

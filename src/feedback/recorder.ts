@@ -1,5 +1,5 @@
 import type { Game } from '../engine/game';
-import type { GameEvent, V } from '../engine/types';
+import type { TraceEvent, V } from '../engine/types';
 import { dist, r1, rv } from './shapes';
 
 /** 保留最近幾秒（玩家感受到的時間；球停在發射桿、托盤裡不算） */
@@ -71,8 +71,8 @@ export class Recorder {
     while (this.events.length && this.events[0].t < from) this.events.shift();
   }
 
-  event(ev: GameEvent | { type: 'drain' }): void {
-    const id = 'id' in ev ? ev.id : ev.type === 'bank' ? ev.bank : ev.type === 'flip' ? ev.side : undefined;
+  event(ev: TraceEvent): void {
+    const id = 'id' in ev ? ev.id : ev.type === 'bank' ? ev.bank : 'side' in ev ? ev.side : undefined;
     this.events.push({ ...this.here(), type: ev.type, ...(id ? { id } : {}) });
   }
 
