@@ -14,7 +14,7 @@ export type LampState = 'off' | 'on' | 'blink';
  */
 export type ElementSpec = ElementKinds & {
   layer?: string;
-  /** 由哪個元件一起產生（例如 `dropBank:call`）；不影響物理與繪圖，標註工具用來整組搬動 */
+  /** 由哪個元件一起產生（例如 `dropBank:call`、`deck:yami>miniFlipper:DL`）；不影響物理與繪圖，標註工具用來整組搬動 */
   group?: string;
 };
 
@@ -137,6 +137,9 @@ export type GameEvent =
   | { type: 'hole'; id: string }
   | { type: 'flip'; side: 'left' | 'right' }
   | { type: 'serve' }; // 出球（進發射道或開球）
+
+/** 記錄用的事件：機關事件之外，再加失球與放開打把 */
+export type TraceEvent = GameEvent | { type: 'drain' } | { type: 'release'; side: 'left' | 'right' };
 
 export interface NarrationCard {
   /** 立繪（public/portraits/ 下的檔名，不含副檔名） */

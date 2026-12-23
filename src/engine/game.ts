@@ -1,6 +1,6 @@
 import { BALL_R } from './frame';
 import { DT, Physics, type ElementRT, type LayerRT } from './physics';
-import type { GameEvent, LampState, NarrationCard, RailDef, TableDef, V, ZoneApi, ZoneDef } from './types';
+import type { GameEvent, LampState, NarrationCard, RailDef, TableDef, TraceEvent, V, ZoneApi, ZoneDef } from './types';
 
 export type BallMode = 'plunger' | 'free' | 'held' | 'rail' | 'gone';
 
@@ -40,8 +40,8 @@ export interface GameHooks {
   ending(id: string, score: number): void;
   gameOver(zone: string): void;
   sound?(kind: string): void;
-  /** 每個機關事件與失球（標註工具記錄球路用） */
-  trace?(ev: GameEvent | { type: 'drain' }): void;
+  /** 每個機關事件、失球與放開打把（標註工具記錄球路用） */
+  trace?(ev: TraceEvent): void;
   /** 達成目標的特寫開始（spot）與結束（null） */
   spotlight?(spot: Spotlight | null): void;
   /** 進區塊時的導覽（由 UI 決定要不要播：例如只播第一次） */
@@ -227,6 +227,7 @@ export class Game {
   setFlipper(side: 'left' | 'right', down: boolean): void {
     const was = this.physics.input[side];
     this.physics.input[side] = down;
+    if (was && !down) this.hooks.trace?.({ type: 'release', side });
     if (down && !was && !this.paused) {
       this.hooks.sound?.('flip');
       this.dispatch(this.zone, { type: 'flip', side });

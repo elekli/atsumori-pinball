@@ -12,6 +12,8 @@ export const TAGS = ['太難', '太簡單', '太空', '太擠', '卡球', '不�
 export type Scope = 'bend' | 'one' | 'group';
 
 interface NoteBase {
+  /** 屬於哪一次標註（Report.sessions 的索引） */
+  session: number;
   text: string;
   tags: string[];
 }
@@ -22,19 +24,26 @@ export type Note = NoteBase &
     | { kind: 'move'; target: string; grab: V; delta: V; scope: Scope }
   );
 
+/** 按一次「標註」：當時的程式版本與球路。中途回去再玩一段會有好幾次 */
+export interface Session {
+  version: string;
+  trail: Trail;
+}
+
 export interface Report {
   table: string;
   zone: string;
   zoneName: string;
   overall: string;
   notes: Note[];
-  trail: Trail;
+  sessions: Session[];
 }
 
 export const findSpec = (specs: ElementSpec[], label: string): ElementSpec | undefined => specs.find((s) => labelOf(s) === label);
 
 export function membersOf(specs: ElementSpec[], s: ElementSpec): ElementSpec[] {
-  return s.group ? specs.filter((e) => e.group === s.group) : [s];
+  const g = s.group;
+  return g ? specs.filter((e) => e.group === g || e.group?.startsWith(`${g}>`)) : [s];
 }
 
 /** 拖動後的虛影 */
@@ -63,6 +72,13 @@ export function describe(s: ElementSpec): string {
 function place(specs: ElementSpec[], p: V): string {
   const decks = specs.filter((s) => s.kind === 'deck' && inside(s.outline, p)).map(labelOf);
   return `${pt(p)}${decks.length ? `，俯視時在高台 ${decks.join('、')} 的範圍內（可能指高台上，也可能指底下）` : ''}`;
+}
+
+/** 一則標註牽涉到的機關（存進 JSON） */
+export function partsOf(specs: ElementSpec[], n: Note): { label: string; kind: string; layer: string; group?: string; at: V }[] {
+  const s = n.kind !== 'draw' && n.target ? findSpec(specs, n.target) : undefined;
+  const list = n.kind === 'draw' ? touched(specs, n.path, n.closed) : s ? (n.kind === 'move' && n.scope === 'group' ? membersOf(specs, s) : [s]) : [];
+  return list.map((e) => ({ label: labelOf(e), kind: e.kind, layer: e.layer ?? 'ground', ...(e.group ? { group: e.group } : {}), at: rv(anchorOf(e)) }));
 }
 
 function noteLines(specs: ElementSpec[], n: Note): string[] {
@@ -97,14 +113,14 @@ function noteLines(specs: ElementSpec[], n: Note): string[] {
 }
 
 const quote = (text: string): string => text.trim().split('\n').map((l) => `> ${l}`).join('\n');
-const KIND_NAME: Record<Note['kind'], string> = { pin: '留言', draw: '畫線', move: '拖動' };
+export const kindName = (n: Note): string => (n.kind === 'pin' ? '留言' : n.kind === 'move' ? '拖動' : n.closed ? '圈選' : '畫線');
 
 export function toMarkdown(r: Report, zone: ZoneDef): string {
   const specs = zone.elements;
   const out = [
     `# 盤面回饋：${r.table} ${r.zone}（${r.zoneName}）`,
     '',
-    `- 標註時的版本：{{commit}}`,
+    `- 標註時的版本：${[...new Set(r.sessions.map((s) => s.version))].join('、')}`,
     `- 機關座標：\`src/tables/${r.table}/geometry.ts\`，規則：\`src/tables/${r.table}/index.ts\``,
     '- `board.png`：俯視圖，編號對應下面各則；青色是標註（實線＝原位、虛線＝想移到的地方），綠色是「別動」，黃點是球路',
     '- `feedback.json`：完整筆畫與球路',
@@ -122,16 +138,18 @@ export function toMarkdown(r: Report, zone: ZoneDef): string {
   if (r.overall.trim()) out.push('## 整體', '', quote(r.overall), '');
   if (r.notes.length) out.push('## 標註', '');
   r.notes.forEach((n, i) => {
-    const kind = n.kind === 'draw' && n.closed ? '圈選' : KIND_NAME[n.kind];
-    out.push(`### ${i + 1}. ${kind}${n.tags.length ? `　${n.tags.map((t) => `【${t}】`).join('')}` : ''}`, '');
+    out.push(`### ${i + 1}. ${kindName(n)}${n.tags.length ? `　${n.tags.map((t) => `【${t}】`).join('')}` : ''}`, '');
     if (n.text.trim()) out.push(quote(n.text), '');
     out.push(...noteLines(specs, n), '');
   });
-  if (r.trail.points.length) {
-    out.push('## 標註前的球路', '', `最近約 ${Math.ceil(-r.trail.points[0].t)} 秒，時間以按下標註為 0；球停著的時間不算。`, '');
-    for (const e of r.trail.events) out.push(`- ${e.t.toFixed(1)}s　${e.type}${e.id ? ` \`${e.id}\`` : ''}　球在 ${pt(e.at)}，${Math.round(e.speed)} cm/s，${e.layer} 層`);
-    const last = r.trail.points[r.trail.points.length - 1];
+  r.sessions.forEach(({ version, trail }, k) => {
+    if (!trail.points.length) return;
+    const nos = r.notes.flatMap((n, i) => (n.session === k ? [i + 1] : []));
+    out.push(r.sessions.length > 1 ? `## 標註前的球路（第 ${nos.join('、') || '－'} 則，版本 ${version}）` : '## 標註前的球路', '');
+    out.push(`最近約 ${Math.ceil(-trail.points[0].t)} 秒，時間以按下標註為 0；球停著的時間不算。flip／release 是按下／放開打把。`, '');
+    for (const e of trail.events) out.push(`- ${e.t.toFixed(1)}s　${e.type}${e.id ? ` \`${e.id}\`` : ''}　球在 ${pt(e.at)}，${Math.round(e.speed)} cm/s，${e.layer} 層`);
+    const last = trail.points[trail.points.length - 1];
     out.push(`- 按下標註時球在 ${pt(last.at)}，${Math.round(last.speed)} cm/s，${last.layer} 層`, '');
-  }
+  });
   return out.join('\n');
 }
