@@ -78,6 +78,24 @@ body.annotating :is(.hud, .hud-tools, .toast, .gauge, .hint, .paused-badge, .spo
   cursor: pointer;
   pointer-events: auto;
 }
+/* 復原／重做 */
+.fb-steps {
+  display: flex;
+  gap: 6px;
+}
+.fb-icon {
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+  padding: 0;
+}
+.fb-nodes {
+  margin: 0;
+  max-height: 4.8em;
+  overflow-y: auto;
+  font-size: 0.85rem;
+  line-height: 1.6;
+}
 .fb-btn[aria-pressed='true'] {
   color: var(--ink);
   background: var(--kin);

@@ -1,6 +1,6 @@
 import { inside } from '../engine/physics';
 import type { ElementSpec, V, ZoneDef } from '../engine/types';
-import type { Trail } from './recorder';
+import { follow, type Trail, type TrailEvent } from './recorder';
 import { anchorOf, bend, labelOf, moveShape, r1, rv, shapeOf, simplify, touched, type Shape } from './shapes';
 
 // 標註的資料模型，以及轉成給模型看的 Markdown。
@@ -19,8 +19,8 @@ interface NoteBase {
 }
 export type Note = NoteBase &
   (
-    | { kind: 'pin'; at: V; /** 指到的機關 */ target?: string }
-    | { kind: 'draw'; path: V[]; closed: boolean }
+    | { kind: 'pin'; at: V; /** 指到的機關 */ target?: string; /** 選到的球路節點（該次標註 trail.events 的索引） */ nodes?: number[] }
+    | { kind: 'draw'; path: V[]; closed: boolean; /** 圈到的球路節點（球路顯示時才算） */ nodes?: number[] }
     | { kind: 'move'; target: string; grab: V; delta: V; scope: Scope }
   );
 
@@ -61,6 +61,39 @@ export function badgeAt(n: Note): V {
   return [n.grab[0] + n.delta[0], n.grab[1] + n.delta[1]];
 }
 
+const EVENT_NAME: Record<string, string> = { serve: '出球', drain: '失球' };
+/** 球路節點的稱呼（介面上用） */
+export function nodeName(e: TrailEvent): string {
+  const what = e.type === 'flip' ? `${e.id === 'left' ? '左' : '右'}打把` : e.type === 'release' ? `放開${e.id === 'left' ? '左' : '右'}打把` : (EVENT_NAME[e.type] ?? e.id ?? e.type);
+  return `${what} ${e.t.toFixed(1)}s`;
+}
+
+/** 標註選到的節點 */
+export const nodesOf = (n: Note): number[] => (n.kind === 'move' ? [] : (n.nodes ?? []));
+
+/** 圈在裡面的節點 */
+export const nodesIn = (ring: V[], trail: Trail): number[] => trail.events.flatMap((e, i) => (inside(ring, e.at) ? [i] : []));
+
+/** 節點與它之後的球路（存進 JSON） */
+export function nodeData(n: Note, trail: Trail): (TrailEvent & { hits: string[]; shot?: { angle: number; speed: number } })[] {
+  return nodesOf(n).map((i) => {
+    const { hits, shot } = follow(trail, i);
+    return { ...trail.events[i], hits, ...(shot ? { shot } : {}) };
+  });
+}
+
+function nodeLines(n: Note, trail: Trail): string[] {
+  const list = nodeData(n, trail);
+  if (!list.length) return [];
+  return [
+    `- 選到 ${list.length} 個球路節點（打出方向：0° = 右、90° = 正上方、180° = 左）：`,
+    ...list.map((e) => {
+      const shot = e.shot ? `，打出 ${e.shot.angle}°、${e.shot.speed} cm/s` : e.type === 'flip' ? '，沒打到球' : '';
+      return `  - ${e.t.toFixed(1)}s ${e.type}${e.id ? ` \`${e.id}\`` : ''}，球在 ${pt(e.at)}${shot}${e.hits.length ? `，接著碰到 ${e.hits.map((h) => `\`${h}\``).join(' → ')}` : ''}`;
+    }),
+  ];
+}
+
 const pt = (p: V): string => `(${r1(p[0])}, ${r1(p[1])})`;
 const pts = (path: V[]): string => `[${path.map((p) => `[${rv(p).join(', ')}]`).join(', ')}]`;
 
@@ -84,6 +117,7 @@ export function partsOf(specs: ElementSpec[], n: Note): { label: string; kind: s
 function noteLines(specs: ElementSpec[], n: Note): string[] {
   const names = (list: ElementSpec[]) => list.map(describe).join('、');
   if (n.kind === 'pin') {
+    if (n.nodes?.length) return [];
     const s = n.target ? findSpec(specs, n.target) : undefined;
     return [s ? `- 指著：${describe(s)}，機關在 ${pt(anchorOf(s))}，點在 ${pt(n.at)}` : `- 指著：${place(specs, n.at)}`];
   }
@@ -140,7 +174,7 @@ export function toMarkdown(r: Report, zone: ZoneDef): string {
   r.notes.forEach((n, i) => {
     out.push(`### ${i + 1}. ${kindName(n)}${n.tags.length ? `　${n.tags.map((t) => `【${t}】`).join('')}` : ''}`, '');
     if (n.text.trim()) out.push(quote(n.text), '');
-    out.push(...noteLines(specs, n), '');
+    out.push(...noteLines(specs, n), ...nodeLines(n, r.sessions[n.session].trail), '');
   });
   r.sessions.forEach(({ version, trail }, k) => {
     if (!trail.points.length) return;
