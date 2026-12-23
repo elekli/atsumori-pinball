@@ -67,7 +67,7 @@ interface SurfaceRT {
   material: Material;
 }
 
-function inside(poly: V[], p: V): boolean {
+export function inside(poly: V[], p: V): boolean {
   let c = false;
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
     const [xi, yi] = poly[i];

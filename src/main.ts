@@ -4,6 +4,7 @@ import { initRapier } from './engine/physics';
 import { TableView } from './render/scene';
 import { atsumoriTable } from './tables/atsumori';
 import type { TableDef } from './engine/types';
+import type { Feedback } from './feedback';
 import { Sfx } from './ui/audio';
 import { Overlay, preloadPortraits } from './ui/overlay';
 import { playTour } from './tour/player';
@@ -109,6 +110,8 @@ async function boot() {
       return false;
     }
   };
+  // 盤面標註工具：只在 dev server 有（正式打包時整段移除）
+  let feedback: Feedback | null = null;
   // view 在 game 之後才建立；hook 只會在遊戲開始後被呼叫
   let view: TableView;
   const game: Game = new Game(table, {
@@ -124,6 +127,7 @@ async function boot() {
     narrate: (card) => overlay.card(card),
     toast: (t) => overlay.toast(t),
     sound: (k) => sfx.play(k),
+    trace: (ev) => feedback?.trace(ev),
     spotlight: (s) => overlay.spotlight(s),
     ending: (id, score) => {
       const e = table.endings.find((x) => x.id === id)!;
@@ -141,7 +145,7 @@ async function boot() {
   view = new TableView(canvas, game);
   overlay.onTourButton = () => void game.replayTour();
   // 敘事卡、導覽（含鏡頭移動與軌跡播放的空檔）進行中都不能按暫停
-  const canPause = () => !overlay.cardOpen && !game.narrating && !game.ended;
+  const canPause = () => !overlay.cardOpen && !game.narrating && !game.ended && !feedback?.isOpen;
   const togglePause = () => {
     if (!canPause()) return;
     game.setUserPaused(!game.userPaused);
@@ -149,6 +153,15 @@ async function boot() {
     keys.left = keys.right = keys.plunger = false;
   };
   overlay.onPauseButton = togglePause;
+  if (import.meta.env.DEV) {
+    const { Feedback } = await import('./feedback');
+    feedback = new Feedback(root, game, view);
+  }
+  const feedbackBtn = feedback && overlay.addTool('標註', () => {
+    if (!canPause()) return;
+    if (!game.userPaused) togglePause();
+    feedback?.open();
+  });
 
   // ---- 輸入：左右半邊 = 左右打把；球在出球道時，任何觸碰 = 拉發射桿 ----
   const pointers = new Map<number, 'left' | 'right' | 'plunger'>();
@@ -189,7 +202,7 @@ async function boot() {
   // 在輸入框（排行榜的名字欄）裡打字不能被當成快捷鍵
   const typing = (e: KeyboardEvent) => e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
   window.addEventListener('keydown', (e) => {
-    if (typing(e)) return;
+    if (typing(e) || feedback?.isOpen) return;
     if ((e.code === 'KeyP' || e.code === 'Escape') && !e.repeat) {
       e.preventDefault();
       togglePause();
@@ -222,6 +235,8 @@ async function boot() {
     const dt = Math.min((now - last) / 1000, 0.05);
     last = now;
     if (!overlay.cardOpen) game.update(dt);
+    feedback?.sample(dt);
+    feedbackBtn?.classList.toggle('show', canPause());
     view.render(dt);
     overlay.updateTools({
       tour: !!game.zone.tour?.length && !overlay.cardOpen && game.mode !== 'rail',

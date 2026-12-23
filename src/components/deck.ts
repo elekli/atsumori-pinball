@@ -1,6 +1,6 @@
 import type { MaterialId } from '../engine/materials';
 import type { ElementSpec, V } from '../engine/types';
-import { onLayer } from './util';
+import { grouped, onLayer } from './util';
 
 export interface DeckOptions {
   id: string;
@@ -26,5 +26,5 @@ export function deck(o: DeckOptions): ElementSpec[] {
   els.push({ kind: 'deck', id: o.id, outline: o.outline, z: o.z, ...(o.color ? { color: o.color } : {}), ...(o.material ? { material: o.material } : {}) });
   els.push(...onLayer(o.id, [...o.walls.map((points): ElementSpec => ({ kind: 'wall', points })), ...(o.parts ?? [])]));
   if (o.exit) els.push({ kind: 'ramp', ...o.exit, from: o.id });
-  return els;
+  return grouped(`deck:${o.id}`, els);
 }

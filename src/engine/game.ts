@@ -40,6 +40,8 @@ export interface GameHooks {
   ending(id: string, score: number): void;
   gameOver(zone: string): void;
   sound?(kind: string): void;
+  /** 每個機關事件與失球（標註工具記錄球路用） */
+  trace?(ev: GameEvent | { type: 'drain' }): void;
   /** 達成目標的特寫開始（spot）與結束（null） */
   spotlight?(spot: Spotlight | null): void;
   /** 進區塊時的導覽（由 UI 決定要不要播：例如只播第一次） */
@@ -497,6 +499,7 @@ export class Game {
 
   private onDrain(): void {
     if (this.mode !== 'free' && this.mode !== 'plunger') return;
+    this.hooks.trace?.({ type: 'drain' });
     // 特寫的慢動作裡落球不算：玩家來不及反應
     if (this.spot) {
       this.serve(false);
@@ -617,6 +620,7 @@ export class Game {
   }
 
   dispatch(zone: ZoneDef, ev: GameEvent): void {
+    this.hooks.trace?.(ev);
     zone.onEvent?.(this.api(zone), ev);
   }
 

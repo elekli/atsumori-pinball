@@ -1,4 +1,5 @@
 import type { ElementSpec, V } from '../engine/types';
+import { grouped } from './util';
 
 export interface BumperNestOptions {
   /** id 前綴：第 i 顆是 `${prefix}${i + 1}` */
@@ -18,7 +19,7 @@ export interface BumperNestOptions {
  * 被吃掉方向與速度，不會沿拱頂原速落回打把；也是把球「送」到附近目標的第二條路。
  */
 export function bumperNest(o: BumperNestOptions): ElementSpec[] {
-  return o.at.map((at, i) => ({
+  const els = o.at.map((at, i): ElementSpec => ({
     kind: 'bumper',
     id: `${o.prefix}${i + 1}`,
     at,
@@ -27,4 +28,5 @@ export function bumperNest(o: BumperNestOptions): ElementSpec[] {
     ...(o.sounds?.[i] ? { sound: o.sounds[i] } : {}),
     ...(o.layer ? { layer: o.layer } : {}),
   }));
+  return grouped(`bumperNest:${o.prefix}`, els);
 }

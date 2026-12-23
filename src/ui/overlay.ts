@@ -55,6 +55,15 @@ export class Overlay {
     root.append(this.hud, this.toastEl, this.gauge, this.hint, this.tools, this.pausedBadge, this.spotEl);
   }
 
+  /** 在 HUD 工具列加一顆按鈕（開發工具用）；顯示與否由呼叫端切 `show` */
+  addTool(label: string, onClick: () => void): HTMLButtonElement {
+    const b = el('button', 'hud-btn', label);
+    b.type = 'button';
+    b.addEventListener('click', onClick);
+    this.tools.append(b);
+    return b;
+  }
+
   /** 每幀更新 HUD 按鈕：敘事卡／導覽開著時都收起來 */
   updateTools(opts: { tour: boolean; pause: boolean; paused: boolean }): void {
     this.tourBtn.classList.toggle('show', opts.tour && !opts.paused);

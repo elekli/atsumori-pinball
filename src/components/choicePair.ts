@@ -1,5 +1,5 @@
 import type { ElementSpec, V } from '../engine/types';
-import { mirrorFacing, mirrorX } from './util';
+import { grouped, mirrorFacing, mirrorX } from './util';
 import { progressLamps } from './progressLamps';
 
 export interface ChoiceSide {
@@ -41,5 +41,5 @@ export function choicePair(o: ChoicePairOptions): ElementSpec[] {
     els.push(...progressLamps({ prefix: o.left.id, from: l.from, step: l.step, n: l.n, r: l.r, arrow }));
     els.push(...progressLamps({ prefix: o.right.id, from: mirrorX(l.from), step: mirrorX(l.step), n: l.n, r: l.r, arrow: mirrorFacing(arrow) }));
   }
-  return els;
+  return grouped(`choicePair:${o.left.id}/${o.right.id}`, els);
 }

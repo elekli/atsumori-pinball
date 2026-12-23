@@ -12,7 +12,11 @@ export type LampState = 'off' | 'on' | 'blink';
  * 機關。`layer` 指定它屬於哪一層（預設 'ground' 地面層）；
  * 球只和自己所在那一層的機關碰撞，斜坡（ramp）與高台（deck）各自是一層。
  */
-export type ElementSpec = ElementKinds & { layer?: string };
+export type ElementSpec = ElementKinds & {
+  layer?: string;
+  /** 由哪個元件一起產生（例如 `dropBank:call`）；不影響物理與繪圖，標註工具用來整組搬動 */
+  group?: string;
+};
 
 type ElementKinds =
   /** 牆、柱：`material` 決定彈性係數（預設漆面牆、橡膠柱）；`restitution` 直接指定時優先 */
