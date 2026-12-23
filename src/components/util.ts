@@ -7,6 +7,11 @@ export const along = (from: V, step: V, i: number): V => [r6(from[0] + step[0] *
 export const mirrorX = ([x, y]: V): V => [-x, y];
 export const mirrorFacing = (deg: number): number => 180 - deg;
 
+/** 標上由哪個元件產生（標註工具整組搬動、回報給改盤面的人看） */
+export function grouped(group: string, els: ElementSpec[]): ElementSpec[] {
+  return els.map((e) => ({ ...e, group }));
+}
+
 /** 把一組機關放到某一層（高台上的機關） */
 export function onLayer(layer: string, els: ElementSpec[]): ElementSpec[] {
   return els.map((e) => ({ ...e, layer }));

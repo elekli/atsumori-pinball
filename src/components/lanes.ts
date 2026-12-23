@@ -1,4 +1,5 @@
 import type { ElementSpec } from '../engine/types';
+import { grouped } from './util';
 
 export interface RolloverLanesOptions {
   /** 導板的 x（n 條滾道有 n + 1 支導板） */
@@ -24,5 +25,5 @@ export function rolloverLanes(o: RolloverLanesOptions): ElementSpec[] {
     const x = (o.guides[i] + o.guides[i + 1]) / 2;
     els.push({ kind: 'rollover', id: ro.id, at: [x, y], r: o.r, ...(ro.sprite ? { sprite: ro.sprite } : {}) });
   });
-  return els;
+  return grouped(`rolloverLanes:${o.rollovers.map((r) => r.id).join('/')}`, els);
 }

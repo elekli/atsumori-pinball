@@ -1,5 +1,5 @@
 import type { ElementSpec, V } from '../engine/types';
-import { along } from './util';
+import { along, grouped } from './util';
 import { progressLamps } from './progressLamps';
 
 export interface DropBankOptions {
@@ -28,5 +28,5 @@ export function dropBank(o: DropBankOptions): ElementSpec[] {
     ...(o.sprite ? { sprite: o.sprite } : {}),
   }));
   if (o.lamps) els.push(...progressLamps({ ...o.lamps, n: o.n }));
-  return els;
+  return grouped(`dropBank:${o.bank}`, els);
 }

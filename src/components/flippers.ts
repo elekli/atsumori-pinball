@@ -1,4 +1,5 @@
 import type { ElementSpec, V } from '../engine/types';
+import { grouped } from './util';
 
 export interface MiniFlipperOptions {
   id: string;
@@ -18,5 +19,5 @@ export function miniFlipper(o: MiniFlipperOptions): ElementSpec[] {
     { kind: 'post', at: o.pivot, r: 0.8, ...layer },
   ];
   if (o.guide) els.push({ kind: 'wall', id: `${o.id}Guide`, points: o.guide, ...layer });
-  return els;
+  return grouped(`miniFlipper:${o.id}`, els);
 }

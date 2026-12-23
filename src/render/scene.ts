@@ -424,6 +424,39 @@ export class TableView {
     gh.ring.scale.setScalar(pulse);
   }
 
+  private topCam = new THREE.OrthographicCamera();
+  /** 正上方俯視（正交投影，公分與像素等比）：center 是畫面中心的世界座標，scale 是每公分幾個 CSS 像素。標註工具用 */
+  topDown: { center: V; scale: number } | null = null;
+
+  private renderTop([cx, cy]: V, halfW: number, halfH: number): void {
+    const c = this.topCam;
+    c.left = -halfW;
+    c.right = halfW;
+    c.top = halfH;
+    c.bottom = -halfH;
+    c.near = 1;
+    c.far = 600;
+    c.position.set(cx, cy, 300);
+    c.updateProjectionMatrix();
+    this.renderer.render(this.scene, c);
+  }
+
+  /** 把一塊檯面（世界座標）俯視畫成圖，每公分 ppc 像素 */
+  snapshot(r: Rect, ppc: number): HTMLCanvasElement {
+    const out = document.createElement('canvas');
+    out.width = Math.round((r[2] - r[0]) * ppc);
+    out.height = Math.round((r[3] - r[1]) * ppc);
+    const ratio = this.renderer.getPixelRatio();
+    this.renderer.setPixelRatio(1);
+    this.renderer.setSize(out.width, out.height, false);
+    this.renderTop([(r[0] + r[2]) / 2, (r[1] + r[3]) / 2], (r[2] - r[0]) / 2, (r[3] - r[1]) / 2);
+    // 畫完同一個 task 內就要複製：之後 WebGL 的緩衝會被清掉
+    out.getContext('2d')!.drawImage(this.renderer.domElement, 0, 0);
+    this.renderer.setPixelRatio(ratio);
+    this.resize();
+    return out;
+  }
+
   /** 導覽時由外部指定的鏡頭框 */
   focusOverride: Rect | null = null;
   private speedEnv = 0;
@@ -558,6 +591,8 @@ export class TableView {
 
     this.animateTour(dt);
     this.rig.update(this.targetRect(dt), dt);
-    this.renderer.render(this.scene, this.camera);
+    const td = this.topDown;
+    if (td) this.renderTop(td.center, window.innerWidth / 2 / td.scale, window.innerHeight / 2 / td.scale);
+    else this.renderer.render(this.scene, this.camera);
   }
 }

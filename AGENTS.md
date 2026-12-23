@@ -23,6 +23,7 @@
 - 物理的球有「滾動速度」（`Physics.roll`）：碰撞只改平移速度，檯面摩擦（`ROLL_FRICTION`）再把兩者拉回純滾動。正面撞牆的球會被自己的轉動煞住；調 `ROLL_FRICTION`、打把速度或重力都要重跑可達性與導覽測試。
 - `src/leaderboard/` + `netlify/functions/scores.mts`：跨玩家排行榜（Netlify Functions + Blobs）。規則與檢查在 `shared.ts`，伺服器邏輯在 `server.ts`（可注入 store，測試用記憶體版）。分數由前端回報，只擋明顯的假分數與洗版。每個版面一張榜（`BOARDS` 列各版面的結局；Blobs key 敦盛沿用 `top`，其他是 `top-<版面>`），新版面要在 `BOARDS` 登記。
 - `src/tables/<版面>/`：一個版面一個資料夾：`geometry.ts` 機關座標（用 components 組合）、`index.ts` 區塊規則、`story.ts` 文字、`art.ts` 檯面圖（ArtSpec）。目前只有 `atsumori`（敦盛最期，四區塊、有分歧的敘事）；版面在 `main.ts` 的 `TABLES` 登錄，多於一張時標題畫面並列。版面有 `scoreAttack` 就是得分制：三球用完直接登錄排行榜（結局 id 由 flags 決定），沒有就顯示 gameOver 卡、從同一區塊重來。每個版面的 `theme`（CSS class、機櫃、材質色、漩渦貼圖）決定整體風格。`mirrorSpecs` 可把一組機關左右鏡像重用。
+- `src/feedback/` + `tools/feedback-plugin.ts`：盤面標註工具，只在 `pnpm dev` 有（正式打包不含）。遊戲中按「標註」→ 俯視圖上拖機關、畫線、留言 → 存到 `.plans/feedback/<時間>-<版面>-<區塊>/`（`feedback.md`、`board.png`、`feedback.json`）。元件回傳的機關帶 `group`（`grouped()`），標註時才能整組搬；新元件也要標。
 - 單位公分，y 朝檯面上方；區塊座標以區塊底部中心為原點。
 
 ## 約束
@@ -31,4 +32,5 @@
 - 設計原則：每個敘事目標至少兩條路——直接用打把打，或把球送到 bumper 組、洞、漩渦附近讓機關送過去（目前「組討」「隱」「寺」有洞／漩渦的第二條路，其餘靠 bumper 組彈過去）。
 - 盤面不寫字：機關的意思用 sprite、箭頭燈片、動畫與底圖表達；字只出現在敘事卡、導覽與 toast（提到靶時順帶描述圖案，例如「助」（伸出的手））。
 - 遊戲邏輯的計時用 `Game.after()`（物理時間），不要用 `setTimeout`，否則敘事暫停時會亂。
+- 收到「處理盤面回饋 <路徑>」：先讀 `feedback.md` 再看 `board.png`；拖動與筆畫是意思不是精確座標，標「喜歡，別動」的要保留，改完依編號逐則回覆。
 - `?zone=A|B|C|D` 可直接跳區塊驗收（`?table=<版面 id>` 指定版面）；加 `&grid` 顯示公分格線與每個機關的 id、座標（討論盤面時用）。
